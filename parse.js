@@ -20,6 +20,23 @@ function refsIn(text) {
   return out;
 }
 
+// Search by scripture: "Awit 83:18", "Aw 83:18", "Awit 83" and "awit" all find the same place, also inside 83:16-18.
+const flat = (b) => b.toLowerCase().replace(/[\s.]+/g, '');
+const SAME = { aw: 'awit', awit: 'awit', sol: 'awitnisolomon', flm: 'filemon' };
+function bookOf(b) { b = flat(b); return SAME[b] || flat(FULL.find((x) => flat(x) === b) || (b.length > 1 && FULL.slice(0, 66).find((x) => flat(x).startsWith(b))) || ''); }
+const refCache = new Map();
+function placesIn(text) {
+  let r = refCache.get(text);
+  if (!r) { r = refsIn(text).map((x) => { const m = x.match(/^(.*?)\s*(\d+):(.+)$/); return m ? { b: bookOf(m[1]), c: +m[2], v: m[3] } : null; }).filter(Boolean); if (refCache.size > 400) refCache.clear(); refCache.set(text, r); }
+  return r;
+}
+function refFinder(q) {
+  const m = q.trim().match(/^((?:[123]\s*)?\p{L}[\p{L}\s]*?)\.?\s*(?:(\d{1,3})(?:\s*:\s*(\d{1,3})?.*)?)?$/u), b = m && bookOf(m[1]);
+  if (!b || (!m[2] && flat(m[1]).length < 4)) return null;
+  const c = +m[2], v = +m[3];
+  return (text) => placesIn(text).some((x) => x.b === b && (!c || x.c === c) && (!v || x.v.split(',').some((y) => { const n = y.trim().split(/[-–]/); return v >= +n[0] && v <= (n[1] ? (n[1].includes(':') ? 999 : +n[1]) : +n[0]); })));
+}
+
 // Turns a heading in capitals into normal case, keeping names (Berea, Ukraine) the way the text around it writes them.
 function headCase(head, text) {
   if (head.includes(' · ')) return head.split(' · ').map((x) => headCase(x, text)).join(' · ');
@@ -472,6 +489,7 @@ function mdHtml(md) {
   return out.join('');
 }
 
-const api = { outlineList, jammed, rescue, unwrap, alike, headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
+const outlineNo = (t) => { const m = (clean(t).split('\n').map((l) => l.trim()).find(Boolean) || '').match(TOP); return m ? +m[1] : 0; };
+const api = { refFinder, outlineNo, outlineList, jammed, rescue, unwrap, alike, headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Parse = api;
 })(this);

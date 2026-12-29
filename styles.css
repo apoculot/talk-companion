@@ -218,3 +218,6 @@ details summary{min-height:30px;cursor:pointer}
 .spin{width:22px;height:22px;border-radius:50%;border:3px solid rgba(255,255,255,.35);border-top-color:#fff;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(1turn)}}@keyframes fade{from{opacity:0}}@keyframes up{from{transform:translateY(60px);opacity:0}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}.spin{animation:sp 2s linear infinite!important}}
+
+.chips.fit{flex-wrap:nowrap}.chips.fit .chip{flex:1 1 auto;padding:0 10px;justify-content:center;text-align:center}
+.pts .li{padding-left:1em;position:relative;margin-top:8px;overflow-wrap:anywhere}.pts .li::before{content:"";position:absolute;left:.1em;top:.62em;width:.3em;height:.3em;border-radius:50%;background:var(--wine)}

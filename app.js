@@ -149,7 +149,7 @@ function takeInbox(files) {
 // A new version is on the device and takes over at the next quiet moment.
 let fresh = false;
 function useFresh() {
-  if (!fresh || (live && live.on) || !sheet.hidden || !['week', 'prep', 'read', 'library', 'runs', 'run', 'settings', 'talk'].includes(view.name)) return;
+  if (!fresh || (live && live.on) || !sheet.hidden || !['week', 'prep', 'read', 'library', 'runs', 'run', 'settings', 'talk', 'outline'].includes(view.name)) return;
   fresh = false; store.set('updated', true); location.reload();
 }
 let view = { name: 'week' }, libQ = '', libTab = 0;
@@ -204,16 +204,17 @@ screens.week = () => {
 
 // ---------- Add a talk ----------
 let file = null, sfile = null, form = null;
-const freshForm = () => ({ kind: 'public', date: nextDay(0), limit: 30, title: '', src: 'file', script: '', doc: null });
+const freshForm = () => ({ kind: 'public', date: nextDay(0), limit: 30, title: '', src: 'file', script: '', doc: null, ol: '' });
+const formOut = (f) => (f.ol ? OUT.find((o) => o.k === f.ol) : null);
 const SCR = '<svg aria-hidden="true" width="54" height="68" viewBox="0 0 62 78" style="flex:none"><path d="M6 0h36l20 20v52a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6V6a6 6 0 0 1 6-6z" fill="#1F5FA8"/><path d="M42 0l20 20H48a6 6 0 0 1-6-6z" fill="#B7D2EE"/><path d="M12 30h38M12 39h38M12 48h38M12 57h24" stroke="#DCE9F7" stroke-width="3" stroke-linecap="round"/></svg>';
 const drop = (id, art, f, ask, hint, accept) => `<label class="drop ${f ? 'has' : ''}"><input id="${id}" type="file" ${accept} aria-label="${ask}">${art}<span><b>${f ? esc(f.name) : ask}</b><span class="s mute">${f ? 'Ready. Tap to change it.' : hint}</span></span></label>`;
 const ANYDOC = 'accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"';
 const formScript = (f) => (f.src === 'file' ? !!sfile : f.src === 'paste' ? !!f.script.trim() : !!f.doc);
 screens.add = () => {
   if (!form) { form = Object.assign(freshForm(), store.get('form', null) || {}); if (form.src === 'none' || (form.src === 'doc' && !form.doc) || (form.src === 'paste' && !form.script.trim())) form.src = 'file'; }
-  const f = form, both = file && formScript(f);
+  const f = form, ol = formOut(f), both = (file || ol) && formScript(f);
   return back('Add a talk', 'week') + `<div class="body"><div class="in">
-  <div class="stack"><h2>Outline</h2>${drop('pdf', PDF, file, 'Choose the outline', 'PDF, from Files, Messenger or email', 'accept="application/pdf,.pdf"')}</div>
+  <div class="stack"><h2>Outline</h2>${ol ? `<button class="drop has" data-act="pickol" style="width:100%">${PDF}<span><b>${ol.n ? ol.n + '. ' : ''}${esc(ol.title)}</b><span class="s mute">From your library. Tap to change it.</span></span></button><div class="chips"><button class="chip s" data-act="nool">Upload a PDF</button></div>` : drop('pdf', PDF, file, 'Choose the outline', 'PDF, from Files, Messenger or email', 'accept="application/pdf,.pdf"') + (OUT.length ? '<div class="chips"><button class="chip s" data-act="pickol">Choose from my library</button></div>' : '')}</div>
   <div class="stack"><h2>Script</h2>
   ${f.src === 'file' ? drop('sfile', SCR, sfile, 'Choose the script', 'PDF, Word or text file', ANYDOC) : ''}
   ${f.src === 'paste' ? `<textarea class="inp" style="margin:0" id="f-script" data-f="script" rows="7" aria-label="Script" placeholder="Paste the whole script here. The app puts each part under its section.">${esc(f.script)}</textarea>` : ''}
@@ -224,7 +225,7 @@ screens.add = () => {
   <div><label class="f" for="f-title">Title<input id="f-title" data-f="title" value="${esc(f.title)}" placeholder="Leave empty to use the outline's" autocomplete="off"></label>${IDEAS[f.kind].length ? `<div class="chips" style="margin-top:8px">${IDEAS[f.kind].map((t) => `<button class="chip s" data-act="idea" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}</div>
   <div class="two"><label class="f" for="f-date">Date<input id="f-date" type="date" data-f="date" value="${esc(f.date)}"></label><label class="f" for="f-limit">Minutes<input id="f-limit" type="number" inputmode="numeric" min="1" max="120" data-f="limit" value="${f.limit}"></label></div>
   </div></div>
-  <div class="foot"><p id="add-err" class="err" role="alert" style="margin-bottom:10px" hidden></p><button class="btn main tall" id="read" data-act="read" style="width:100%">${both ? 'Read the outline and script' : file ? 'Read the outline' : formScript(f) ? 'Read the script' : 'Continue'}</button></div>`;
+  <div class="foot"><p id="add-err" class="err" role="alert" style="margin-bottom:10px" hidden></p><button class="btn main tall" id="read" data-act="read" style="width:100%">${both ? 'Read the outline and script' : file || ol ? 'Read the outline' : formScript(f) ? 'Read the script' : 'Continue'}</button></div>`;
 };
 function toB64(f) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('That file could not be opened.')); r.readAsDataURL(f); }); }
 // Words of a file. Reads it on the phone; only a PDF made of pictures goes to Google Drive to be read.
@@ -240,12 +241,12 @@ async function fileText(f, step, what) {
 const scriptText = (r) => (r.kind === 'pdf' ? P.unwrap(r.text) : r.text);
 // Several outlines in one PDF: ask which one. The talk that matches the script or the title is listed first.
 let pick = null;
-function chooseOutline(list, script, title) {
+function chooseOutline(list, script, title, from) {
   const top = script.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 15).concat(title || []);
   list.forEach((o) => { o.like = Math.max(0, ...top.map((l) => (P.words(l) < 25 ? P.alike(l.replace(/^#+\s*|\*\*/g, ''), o.title) : 0))) > 0.7; });
   return new Promise((ok) => {
     pick = { list, ok };
-    openSheet(`<h2>Which talk is it?</h2><p class="mute">This PDF has ${list.length} outlines.</p><input class="inp" id="olq" type="search" placeholder="Number or words in the title" autocomplete="off" style="margin:0"><div id="ollist" class="card rowline">${outlineRows('')}</div><button class="btn" data-act="closesheet">Cancel</button>`);
+    openSheet(`<h2>Which talk is it?</h2><p class="mute">${from || 'This PDF has'} ${list.length} ${list.length === 1 ? 'outline' : 'outlines'}.</p><input class="inp" id="olq" type="search" placeholder="Number or words in the title" autocomplete="off" style="margin:0"><div id="ollist" class="card rowline">${outlineRows('')}</div><button class="btn" data-act="closesheet">Cancel</button>`);
   });
 }
 function outlineRows(q) {
@@ -259,7 +260,8 @@ async function readAll(btn) {
   let limit = Math.round(+f.limit);
   if (!(limit >= 1 && limit <= 120)) return say('Enter the minutes, from 1 to 120.');
   if (!f.date) return say('Choose the date.');
-  if (!file && !formScript(f) && !f.title.trim()) return say('Add the outline, a script or a title.');
+  const ol = formOut(f);
+  if (!file && !ol && !formScript(f) && !f.title.trim()) return say('Add the outline, a script or a title.');
   const label = btn.textContent; btn.disabled = true;
   const step = (t) => { btn.innerHTML = `<span class="spin"></span><span>${esc(t)}</span>`; };
   try {
@@ -267,10 +269,12 @@ async function readAll(btn) {
     if (f.src === 'paste') script = f.script;
     else if (f.src === 'doc' && f.doc) { step('Getting the script'); script = (await call('readDoc', { id: f.doc.id })).text; }
     else if (sfile) { step('Reading the script'); script = scriptText(await fileText(sfile, step, 'Reading the script')); if (P.words(script) < 5) throw new Error(`No words were found in ${sfile.name}.`); }
-    if (file) {
+    if (ol) { out = P.parseOutline(ol.text, limit); pdf = { outlineNo: ol.n || 0 }; if (limit === 30) limit = ol.min || limit; }
+    else if (file) {
       step('Reading the outline');
       const r = await fileText(file, step, 'Reading the outline'), many = P.outlineList(r.text, limit);
       let text = r.text;
+      if (many.length) saveOutlines(many);
       if (many.length) { const i = await chooseOutline(many, script, f.title); if (i === null) { btn.disabled = false; btn.textContent = label; return; } text = many[i].text; pdf = { pdfName: file.name, outlineNo: many[i].n || 0 }; }
       else { pdf = { pdfName: file.name, pdfId: r.pdfId || '' }; if (!r.pdfId && file.size < 15 * 1024 * 1024) keep = file; }
       out = P.parseOutline(text, limit);
@@ -502,18 +506,53 @@ screens.runs = () => {
 };
 
 // ---------- Library ----------
-function libList() {
-  const find = P.sentenceCase(libQ).toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const list = D.talks.filter((t) => t.givenOn || t.date < today()).filter((t) => !libTab || (libTab === 1 ? t.kind === 'public' : isMid(t))).filter((t) => {
-    if (!find.length) return true;
-    const all = (t.title + ' ' + nice(t.givenOn || t.date, 1) + ' ' + (t.place || '') + ' ' + t.sections.map((s) => s.name + ' ' + (s.refs || []).join(' ') + ' ' + (s.points || []).join(' ') + ' ' + s.script).join(' ')).toLowerCase();
-    return find.every((w) => all.includes(w));
-  }).sort((a, b) => (b.givenOn || b.date).localeCompare(a.givenOn || a.date));
-  if (!list.length) return `<div class="empty"><h2>${libQ ? 'No talks match' : 'Nothing here yet'}</h2><p>${libQ ? 'Try a book name, like Awit, or one word from the script.' : 'Talks move here after you give them.'}</p></div>`;
-  return list.map((t) => `<button class="item" data-go="talk/${esc(t.id)}"><b>${esc(t.title)}</b><span class="s blue">${esc([...new Set(t.sections.reduce((a, s) => a.concat(s.refs || []), []))].slice(0, 3).join('; ')) || KIND[t.kind]}</span><span class="l"><span>${t.givenOn ? 'Given ' : 'Was set for '}${esc(nice(t.givenOn || t.date, 1))}</span><span class="num">${t.givenSecs ? mmss(t.givenSecs) + ' of ' : ''}${t.limit} min</span></span></button>`).join('');
+// Outlines from the user's own PDFs, kept on this device: { k: key, n: number, title, min, text }.
+let OUT = store.get('outlines', []);
+const outKey = (o) => (o.n ? 'n' + o.n : 't' + P.words(o.title) + o.title.toLowerCase().replace(/[^\p{L}\d]+/gu, '').slice(0, 40));
+function saveOutlines(list) {
+  const had = OUT, m = new Map(OUT.map((o) => [o.k, o]));
+  list.forEach((o) => { const p = P.parseOutline(o.text, 30), x = { n: o.n || 0, title: o.title, min: p.said || p.sections.reduce((q, y) => q + y.min, 0), text: o.text }; x.k = outKey(x); m.set(x.k, x); });
+  OUT = [...m.values()].sort((x, y) => (x.n || 999) - (y.n || 999) || x.title.localeCompare(y.title));
+  if (store.set('outlines', OUT)) return true;
+  OUT = had; toast('There is no room on this device to keep the outlines.'); return false;
 }
-screens.library = () => `<header class="head"><div><h1>Library</h1></div></header><div class="body"><div class="in"><label class="find" for="lib">${ic('find')}<input id="lib" type="search" value="${esc(libQ)}" placeholder="Topic, scripture or word" autocomplete="off" enterkeyhint="search"></label>
-<div class="chips">${['All', 'Public talks', 'Midweek'].map((x, i) => `<button class="chip" data-act="libtab" data-i="${i}" aria-pressed="${i === libTab}">${x}</button>`).join('')}</div><div id="liblist" style="display:flex;flex-direction:column;gap:10px">${libList()}</div></div></div>` + nav('library');
+// A talk saved by an old version still has the whole booklet in it: use it, so the PDF is not needed again.
+function rescueOutlines() { if (OUT.length) return; const t = D.talks.find((x) => P.jammed(x)); if (t) { const r = P.rescue(t).list; if (r.length) saveOutlines(r); } }
+const talksOf = (o) => D.talks.filter((t) => !P.jammed(t) && t.kind === 'public' && ((o.n && t.outlineNo === o.n) || P.alike(t.title, o.title) > 0.85)).sort((x, y) => (y.givenOn || y.date).localeCompare(x.givenOn || x.date));
+const when = (t) => (t.givenOn ? 'Given ' + nice(t.givenOn, 1) : t.date < today() ? 'Was set for ' + nice(t.date, 1) : 'Coming up ' + nice(t.date, 1));
+const itemRow = (t) => `<button class="item" data-go="talk/${esc(t.id)}"><b>${esc(t.title)}</b><span class="s blue">${esc([...new Set(t.sections.reduce((a, s) => a.concat(s.refs || []), []))].slice(0, 3).join('; ')) || KIND[t.kind]}</span><span class="l"><span>${esc(when(t))}</span><span class="num">${t.givenSecs ? mmss(t.givenSecs) + ' of ' : ''}${t.limit} min</span></span></button>`;
+const outNo = (o) => `<span class="m">${o.n ? `<b class="num" ${o.n > 99 ? 'style="font-size:18px"' : ''}>${o.n}</b>` : `<b class="num">${o.min}</b>min`}</span>`;
+const outRow = (o) => { const t = talksOf(o)[0]; return `<button class="part" data-go="outline/${esc(encodeURIComponent(o.k))}">${outNo(o)}<span class="t"><b>${esc(o.title)}</b>${t ? `<span class="blue">${esc(when(t))}</span>` : ''}</span>${ic('next')}</button>`; };
+const outPdf = (label, cls) => `<label class="btn ${cls || ''}" style="position:relative;overflow:hidden"><input id="lpdf" type="file" accept="application/pdf,.pdf" aria-label="${label}" style="position:absolute;inset:0;opacity:0;width:100%;height:100%"><span id="lpdft">${label}</span></label>`;
+function libList() {
+  const q = libQ.trim(), find = P.sentenceCase(q).toLowerCase().split(/\s+/).filter(Boolean), byRef = q ? P.refFinder(q) : null, has = (x) => { const y = x.toLowerCase(); return find.every((w) => y.includes(w)) || !!(byRef && byRef(x)); };
+  const list = libTab === 3 ? [] : D.talks.filter((t) => !libTab || (libTab === 1 ? t.kind === 'public' : isMid(t))).filter((t) => !find.length || has(t.title + ' ' + nice(t.givenOn || t.date, 1) + ' ' + (t.place || '') + ' ' + t.sections.map((s) => s.name + ' ' + (s.refs || []).join(' ') + ' ' + (s.points || []).join(' ') + ' ' + s.script).join(' ')));
+  const soon = list.filter((t) => !t.givenOn && t.date >= today()).sort((a, b) => a.date.localeCompare(b.date)), past = list.filter((t) => !soon.includes(t)).sort((a, b) => (b.givenOn || b.date).localeCompare(a.givenOn || a.date));
+  let outs = libTab === 2 ? [] : OUT;
+  if (q) outs = /^\d+$/.test(q) ? outs.filter((o) => String(o.n) === q) : outs.filter((o) => has(o.title)).concat(outs.filter((o) => !has(o.title) && has(o.text)));
+  const max = libTab === 3 ? 999 : q ? 20 : 5, group = (t, x) => `<div class="group"><h2>${t}</h2>${x || ''}</div>`;
+  let h = '';
+  if (soon.length) h += group('Coming up') + soon.map(itemRow).join('');
+  if (past.length) h += group('Past talks') + past.map(itemRow).join('');
+  if (outs.length) h += (libTab === 3 ? `<p class="s mute" style="padding:0 4px">${outs.length} ${outs.length === 1 ? 'outline' : 'outlines'}${q ? ' found' : ', kept on this device'}</p>` : group('Outlines', outs.length > max ? `<button class="lnk s" data-act="libtab" data-i="3">See all ${outs.length}</button>` : '')) + `<div class="card rowline">${outs.slice(0, max).map(outRow).join('')}</div>`;
+  if (q && !h) return '<div class="empty"><h2>No talks match</h2><p>Try a book name, like Awit, a talk number, or one word from the script.</p></div>';
+  if (!q && !OUT.length && libTab !== 2) h += `<div class="empty">${PDF}<h2>Keep your outlines here</h2><p>Add your PDF of public talk outlines once. Then you can search them and start a talk from any of them.</p>${outPdf('Add outlines from a PDF', 'main')}</div>`;
+  else if (!q && libTab === 3) h += outPdf('Add outlines from another PDF', 'white');
+  return h || '<div class="empty"><h2>No midweek parts yet</h2><p>Open Weekly prep and tap Add to my talks on a part you have.</p><button class="btn main" data-go="prep">Open Weekly prep</button></div>';
+}
+screens.library = () => { rescueOutlines(); return `<header class="head"><div><h1>Library</h1></div></header><div class="body"><div class="in"><label class="find" for="lib">${ic('find')}<input id="lib" type="search" value="${esc(libQ)}" placeholder="Topic, scripture, word or number" autocomplete="off" enterkeyhint="search"></label>
+<div class="chips fit">${['All', 'Public', 'Midweek', 'Outlines'].map((x, i) => `<button class="chip" data-act="libtab" data-i="${i}" aria-pressed="${i === libTab}">${x}</button>`).join('')}</div><div id="liblist" style="display:flex;flex-direction:column;gap:10px">${libList()}</div></div></div>` + nav('library'); };
+screens.outline = (v) => {
+  const o = OUT.find((x) => x.k === decodeURIComponent(v.id || '')); if (!o) return `${back('Not found', 'library')}<div class="body"><div class="in"><p>This outline is not on this device.</p></div></div>`;
+  const p = P.parseOutline(o.text, o.min), ts = talksOf(o);
+  return back(o.title, 'library') + `<div class="body"><div class="in">
+  <p class="mute" style="padding:0 4px;margin-top:-6px">${o.n ? 'No. ' + o.n + ', ' : ''}${o.min} minutes</p>
+  <button class="btn main" data-act="fromoutline" data-k="${esc(o.k)}">Make a talk from this</button>
+  ${ts.length ? `<div class="group"><h2>Your talks</h2></div>${ts.map(itemRow).join('')}` : ''}
+  ${p.sections.map((s) => `<div class="card pad pts"><div class="group" style="padding:0;margin:0 0 8px"><h2>${esc(s.name)}</h2><span class="s mute" style="white-space:nowrap">${ml(s.min)} min</span></div>${ptsHtml(s)}</div>`).join('')}
+  ${p.notes.length ? `<details class="card pad"><summary class="b">Notes to the speaker</summary>${p.notes.map((x) => `<p class="s" style="margin-top:10px">${esc(x)}</p>`).join('')}</details>` : ''}
+  <button class="lnk q" data-act="dropoutline" data-k="${esc(o.k)}" style="align-self:center">Remove from the library</button></div></div>`;
+};
 
 // ---------- Weekly prep: what the Monday tasks saved ----------
 const PK = { midweek: 'Midweek', bantayan: 'Bantayan', talks: '5-minute talks' };
@@ -707,6 +746,7 @@ const acts = {
   usewhole() { const v = $('#wh').value; if (!v.trim()) return scErr('Choose a file or paste the script first.'); applyScript(view.id, v); },
   async fixtalk() {
     const t = talk(view.id), old = JSON.parse(JSON.stringify(t)), r = P.rescue(t);
+    if (r.list.length && !OUT.length) saveOutlines(r.list);
     if (!r.list.length) return toast('That did not work. Delete this talk and add it again.');
     const i = await chooseOutline(r.list, r.script, t.title); if (i === null) return;
     const o = P.parseOutline(r.list[i].text, t.limit); if (o.said && t.limit === 30) t.limit = o.said;
@@ -725,6 +765,10 @@ const acts = {
   saverun: (b) => { closeSheet(); saveRun(b.dataset.k); },
   droprun() { const id = view.id; closeSheet(); live = null; saveLive(); go('talk/' + id, true); },
   keepon() { closeSheet(); if (wasOn) { live.on = true; live.last = Date.now(); saveLive(); } clock(); },
+  async pickol() { const l = OUT.map((o) => ({ n: o.n, title: o.title })), i = await chooseOutline(l, form.src === 'paste' ? form.script : '', form.title, 'Your library has'); if (i === null) return; form.ol = OUT[i].k; file = null; redrawAdd(); },
+  nool() { form.ol = ''; redrawAdd(); },
+  fromoutline(b) { if (!form) form = Object.assign(freshForm(), store.get('form', null) || {}); form.ol = b.dataset.k; form.kind = 'public'; form.title = ''; file = null; store.set('form', form); go('add'); },
+  dropoutline(b) { const o = OUT.find((x) => x.k === b.dataset.k), i = OUT.indexOf(o); if (!o) return; OUT = OUT.filter((x) => x !== o); store.set('outlines', OUT); go('library', true); toast('Outline removed.', 'Undo', () => { OUT.splice(i, 0, o); store.set('outlines', OUT); refresh(); }); },
   libtab(b) { libTab = +b.dataset.i; draw(); }
 };
 function redrawAdd() { store.set('form', form); keepScroll(); }
@@ -739,6 +783,16 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'pdf' && t.files[0]) { file = t.files[0]; redrawAdd(); }
+  else if (t.id === 'lpdf' && t.files[0]) {
+    const f = t.files[0], say = (x) => { const e = $('#lpdft'); if (e) e.textContent = x; }, was = $('#lpdft').textContent;
+    t.disabled = true; say('Reading ' + f.name);
+    fileText(f, say, 'Reading').then((r) => {
+      let l = P.outlineList(r.text, 30);
+      if (!l.length) { const o = P.parseOutline(r.text, 30); if (o.how === 'none' || !o.title) throw new Error(`No outline was found in ${f.name}.`); l = [{ n: P.outlineNo(r.text), title: o.title, text: r.text }]; }
+      if (!saveOutlines(l)) return;
+      if (view.name === 'library') draw(); toast(l.length === 1 ? 'Outline added.' : l.length + ' outlines added.');
+    }).catch((e) => { toast(e.message); }).finally(() => { t.disabled = false; t.value = ''; say(was); });
+  }
   else if (t.id === 'sfile' && t.files[0]) { sfile = t.files[0]; redrawAdd(); }
   else if (t.id === 'tfile' && t.files[0]) {
     const f = t.files[0], id = view.id, b = $('[data-act=usewhole]'), step = (x) => { if (b) b.innerHTML = `<span class="spin"></span><span>${esc(x)}</span>`; };
