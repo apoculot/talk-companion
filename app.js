@@ -146,12 +146,18 @@ function takeInbox(files) {
 }
 
 // ---------- Screens ----------
+// A new version is on the device and takes over at the next quiet moment.
+let fresh = false;
+function useFresh() {
+  if (!fresh || (live && live.on) || !sheet.hidden || !['week', 'prep', 'read', 'library', 'runs', 'run', 'settings', 'talk'].includes(view.name)) return;
+  fresh = false; store.set('updated', true); location.reload();
+}
 let view = { name: 'week' }, libQ = '', libTab = 0;
 const screens = {};
 function route() {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, '')), a = h.split('/');
   view = { name: screens[a[0]] ? a[0] : 'week', id: a[1], n: a[2], k: a[3] };
-  closeSheet(); draw();
+  closeSheet(); draw(); useFresh();
 }
 const go = (h, swap) => { if (location.hash === '#' + h) draw(); else if (swap) { history.replaceState(null, '', '#' + h); route(); } else location.hash = h; };
 function draw() {
@@ -342,6 +348,7 @@ screens.talk = (v) => {
   const r = runsOf(t.id), has = hasScript(t), est = t.sections.reduce((a, s) => a + P.estimate(s.script, CFG.wpm, CFG.readSecs).secs, 0), n = asks(t);
   return back(t.title, t.givenOn ? 'library' : 'week') + `<div class="body"><div class="in">
   <p class="mute" style="padding:0 4px;margin-top:-6px">${KIND[t.kind]}, ${t.limit} minutes. ${t.givenOn ? 'Given ' + esc(nice(t.givenOn, 1)) + (t.givenSecs ? ' in ' + mmss(t.givenSecs) : '') : esc(nice(t.date))}${t.place ? '. ' + esc(t.place) : ''}</p>
+  ${P.jammed(t) ? `<div class="note warn"><span><b>This talk has the whole PDF in it.</b> An older version of the app read every outline as one talk. Choose the right one and your script goes under its sections.</span><button class="btn main" data-act="fixtalk">Fix this talk</button></div>` : ''}
   <div class="two"><button class="btn ${has ? 'main' : ''}" data-go="script/${esc(t.id)}">${has ? 'Open script' : 'Open outline'}</button><button class="btn" data-act="rehearse" data-id="${esc(t.id)}">Rehearse</button></div>
   ${has && !n ? `<p class="s ${est > t.limit * 60 + 30 ? 'or b' : 'mute'}" style="padding:0 4px">The script should take about ${mmss(Math.round(est / 10) * 10)} at ${CFG.wpm} words a minute.</p>` : ''}
   <div class="card rowline">${t.sections.map((s, i) => { const e = P.estimate(s.script, CFG.wpm, CFG.readSecs); return `<button class="part" data-go="edit/${esc(t.id)}/${i}"><span class="m"><b class="num" ${ml(s.min).length > 3 ? 'style="font-size:18px"' : ""}>${ml(s.min)}</b>min</span><span class="t"><b>${esc(s.name)}</b><span class="mute">${e.words ? e.words + ' words' : s.points && s.points.length ? s.points.length + (s.points.length === 1 ? ' outline point' : ' outline points') + ', no script' : 'No script'}${s.refs && s.refs.length ? '. ' + esc(s.refs.slice(0, 2).join('; ')) : ''}</span></span>${ic('next')}</button>`; }).join('')}</div>
@@ -698,6 +705,15 @@ const acts = {
   doneedit() { saveEdit(); go('talk/' + view.id); },
   whole() { if (view.name === 'edit') saveEdit(); scriptSheet(); },
   usewhole() { const v = $('#wh').value; if (!v.trim()) return scErr('Choose a file or paste the script first.'); applyScript(view.id, v); },
+  async fixtalk() {
+    const t = talk(view.id), old = JSON.parse(JSON.stringify(t)), r = P.rescue(t);
+    if (!r.list.length) return toast('That did not work. Delete this talk and add it again.');
+    const i = await chooseOutline(r.list, r.script, t.title); if (i === null) return;
+    const o = P.parseOutline(r.list[i].text, t.limit); if (o.said && t.limit === 30) t.limit = o.said;
+    const s = P.splitScript(r.script, o.sections); o.sections.forEach((x, k) => { x.script = s.parts[k]; });
+    t.sections = o.sections; t.notes = o.notes; t.outlineNo = r.list[i].n || 0; t.title = o.title || t.title; putTalk(t); draw(); scrollTo(0, 0);
+    toast('Fixed. Tap Rehearse to try it.', 'Undo', () => { putTalk(Object.assign(t, old)); draw(); });
+  },
   tdoc() { docFor = view.id; closeSheet(); docSheet(''); },
   play() { stamp(); live.on = !live.on; live.last = Date.now(); saveLive(); wake(true); clock(); },
   next() { const t = talk(view.id); stamp(); if (live.sec === t.sections.length - 1) return finish(); live.sec++; saveLive(); section(t); clock(); },
@@ -762,6 +778,14 @@ if (live && live.on && Date.now() - live.last > 9e5) { live.on = false; saveLive
 // Opened again in the middle of a talk: go straight back to it, with the clock still running.
 if (live && live.on) history.replaceState(null, '', '#script/' + live.id);
 route(); sync();
-if ('serviceWorker' in navigator && location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { const sw = navigator.serviceWorker, had = sw && sw.controller; if (sw) { sw.register('sw.js').catch(() => { }); sw.addEventListener('controllerchange', () => { if (had && ['week', 'prep', 'read', 'library', 'runs', 'settings', 'talk'].includes(view.name)) toast('A new version is ready.', 'Reload', () => location.reload()); }); } }
+if (store.get('updated', false)) { store.set('updated', false); toast(`Updated to version ${window.TC_VERSION}.`); }
+// Updates install by themselves: looked for each time the app comes to the front, used as soon as nothing is being typed or timed.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
+  const sw = navigator.serviceWorker, had = !!sw.controller;
+  let reg = null;
+  sw.register('sw.js').then((r) => { reg = r; }).catch(() => { });
+  sw.addEventListener('controllerchange', () => { if (had) { fresh = true; useFresh(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && reg) reg.update().catch(() => { }); });
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
 })();

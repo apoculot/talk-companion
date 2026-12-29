@@ -202,6 +202,14 @@ function outlineList(text, limit) {
   parts = parts.map((p) => { const t = lines.slice(p.a, p.b).join('\n'), o = parseOutline(t, limit); return { n: p.n, text: t, title: o.title, sections: o.sections.length, ok: o.how !== 'none' }; }).filter((p) => p.ok && p.title);
   return parts.length > 1 ? parts : [];
 }
+// A talk saved by version 1.4 can hold a whole booklet. Puts its text back together, so the right outline can be chosen.
+const jammed = (t) => t.sections.length > 15 && t.sections.reduce((a, s) => a + s.min, 0) > (t.limit || 30) * 3;
+function rescue(t) {
+  const out = [], all = t.sections.flatMap((s) => s.points || []), next = all.findIndex((p) => TOP.test(p)), p2 = all.slice(0, next < 0 ? 0 : next).map((p) => p.match(/^(?:no|blg|num)\.?\s*\d{1,3}\s+.*(?=\s(?:Pahina|Page) \d{1,2}$)/i)).find(Boolean);
+  out.push(p2 ? p2[0] : 'Blg. 1 Unang balangkas sa PDF', '', ...(t.notes || []));
+  t.sections.forEach((s) => { out.push('', `${s.name} (${s.min} min.)`); (s.points || []).forEach((p) => { if (TOP.test(p)) out.push(''); out.push(p); }); });
+  return { list: outlineList(out.join('\n'), t.limit), script: t.sections.map((s) => s.script).filter(Boolean).join('\n\n') };
+}
 // Puts the wrapped lines of a PDF script back into paragraphs.
 function unwrap(text) {
   const lines = clean(text).split('\n').map((l) => l.trim()).filter((l) => !/^\d{1,3}$/.test(l) && !/^(?:page|pahina)\s+\d+/i.test(l));
@@ -464,6 +472,6 @@ function mdHtml(md) {
   return out.join('');
 }
 
-const api = { outlineList, unwrap, alike, headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
+const api = { outlineList, jammed, rescue, unwrap, alike, headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Parse = api;
 })(this);
