@@ -455,7 +455,7 @@ screens.settings = () => back('Settings', 'week') + `<div class="body"><div clas
 <label class="f" for="c-read">Seconds to open and read a text<input id="c-read" type="number" inputmode="numeric" min="5" max="120" data-c="readSecs" value="${CFG.readSecs}"></label>
 <label class="f" for="c-mid">Midweek meeting day<select id="c-mid" data-c="midday">${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => `<option value="${i}" ${i === +CFG.midday ? 'selected' : ''}>${d}</option>`).join('')}</select></label></div>
 <div class="card pad" style="display:flex;flex-direction:column;gap:6px"><h2>At the stand</h2><p class="mute">Open the script once before you leave home. After that it opens with no signal. ${navigator.wakeLock ? 'The screen stays on while a script is open.' : 'This browser cannot keep the screen on, so set Auto-Lock to Never before a talk.'}</p></div>
-<p class="s mute" style="text-align:center">Version ${esc(window.TC_VERSION)}</p></div></div>`;
+<p class="s mute" style="text-align:center">Version ${esc(window.TC_VERSION)}${installed && innerHeight >= innerWidth && Math.max(screen.width, screen.height) - innerHeight > 1 ? `. Screen ${Math.max(screen.width, screen.height)}, page ${innerHeight}` : ''}</p></div></div>`;
 
 // ---------- Panels ----------
 function openSheet(html) { sheet.innerHTML = `<div role="dialog" aria-modal="true">${html}</div>`; sheet.hidden = false; const f = $('input,textarea,button', sheet); if (f && !/INPUT|TEXTAREA/.test(f.tagName)) f.focus({ preventScroll: true }); }
@@ -483,14 +483,6 @@ async function docSheet(q) {
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 let installEvent = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });
-// iPhone, full screen from the home screen: the page is told it is shorter than the screen by the height of the
-// top bar, which left an empty strip under the bottom bar. Use the real screen height when only that strip is missing.
-function fit() {
-  const tall = innerHeight >= innerWidth, a = Math.max(screen.width, screen.height), b = Math.min(screen.width, screen.height);
-  const gap = (tall ? a : b) - innerHeight, whole = Math.abs(innerWidth - (tall ? b : a)) < 2;
-  document.documentElement.style.setProperty('--h', navigator.standalone === true && whole && gap > 0 && gap <= 100 ? innerHeight + gap + 'px' : '100%');
-}
-fit(); addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 300));
 let prep = null;
 function dayIn(week, dow) { const d = day(week); d.setDate(d.getDate() + (dow + 6) % 7); return iso(d); }
 async function prepSheet() {
