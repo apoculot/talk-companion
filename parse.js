@@ -66,7 +66,7 @@ function spread(limit, weights) {
 function b01(w) { return Math.max(w, 0.01); }
 
 // ---------- Outline ----------
-const NOISE = /^(?:\d{1,3}|pahina \d+.*|page \d+.*|©.*|copyright.*|no\.?\s*\d+\s*[-–]\s*[a-z]{1,3}\b.*|\d+\/\d+)$/i;
+const NOISE = /^(?:\d{1,3}|pahina \d+.*|page \d+.*|©.*|copyright.*|(?:s-34\S*\s+)?(?:no|blg|num)\.?\s*\d+\s*[-–]\s*[a-z]{1,3}\b.*|s-34\S*(?:\s+\d{1,2}\/\d{2})?|\d+\/\d+)$/i;
 const NOTE = /^(?:tandaan|paalaala|tagubilin|note|para sa tagapagsalita|sa tagapagsalita|to the speaker|instructions?|balangkas|outline|pahayag pangmadla|public talk)\b/i;
 
 function points(lines) {
@@ -159,6 +159,57 @@ function parseOutline(text, limit) {
   if (how === 'none') sections = [makeSection('Pahayag', limit || 30, lines.slice(first + 1))];
   return { title, notes: points(notes), sections, limit: lim, how };
 }
+
+// One PDF can hold a whole set of outlines. Finds where each one starts. Returns [] when there is only one.
+const MARK = /(?:^|\s)(?:no|blg|num)\.?\s*(\d{1,3})\s*[-–]\s*[a-z]{1,3}\b/i;
+function outlineList(text, limit) {
+  const lines = clean(text).split('\n').map((l) => l.trim()), mins = lines.map((l) => (l ? minOf(l) : 0)), firstMin = mins.findIndex((m) => m);
+  const marks = []; lines.forEach((l, i) => { const m = l.length < 90 && !mins[i] && l.match(MARK); if (m) marks.push({ i, n: +m[1] }); });
+  let parts = [];
+  if (new Set(marks.map((m) => m.n)).size > 1) {
+    const atTop = marks[0].i < firstMin;
+    if (atTop) { const st = marks.filter((m, k) => !k || marks[k - 1].n !== m.n); parts = st.map((m, k) => ({ n: m.n, a: k ? m.i : 0, b: k + 1 < st.length ? st[k + 1].i : lines.length })); }
+    else { let a = 0; marks.forEach((m, k) => { if (k + 1 < marks.length && marks[k + 1].n === m.n) return; let b = m.i + 1; while (b < lines.length && lines[b] && (NOISE.test(lines[b]) || /©|copyright|watch ?tower/i.test(lines[b]))) b++; parts.push({ n: m.n, a, b }); a = b; }); }
+  } else {
+    // No numbers: an outline ends when its minutes add up to the whole talk, and the next one starts at the next heading without minutes.
+    const lim = limit || 30, all = mins.reduce((x, y) => x + y, 0);
+    if (all < lim * 1.8) return [];
+    let a = 0, sum = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (!mins[i]) continue;
+      sum += mins[i];
+      if (sum < lim) continue;
+      let nx = i + 1; while (nx < lines.length && !mins[nx]) nx++;
+      if (nx >= lines.length) break;
+      let b = -1;
+      const pageBreak = (k) => !lines[k - 1] && lines[k] && lines[k].length < 120 && !/[.;,)\]]$/.test(lines[k]);
+      for (let k = nx - 1; k > i; k--) if (lines[k] && isCaps(lines[k]) && words(lines[k]) > 1 && !mins[k] && !(k === nx - 1 && !lines[k].includes(' '))) { b = k; while (b - 1 > i && lines[b - 1] && isCaps(lines[b - 1])) b--; }
+      if (b < 0) for (let k = i + 2; k < nx; k++) if (pageBreak(k)) { b = k; }
+      if (b < 0) return [];
+      parts.push({ n: 0, a, b }); a = b; sum = 0; i = nx - 1;
+    }
+    parts.push({ n: 0, a, b: lines.length });
+  }
+  parts = parts.map((p) => { const t = lines.slice(p.a, p.b).join('\n'), o = parseOutline(t, limit); return { n: p.n, text: t, title: o.title, sections: o.sections.length, ok: o.how !== 'none' }; }).filter((p) => p.ok && p.title);
+  return parts.length > 1 ? parts : [];
+}
+// Puts the wrapped lines of a PDF script back into paragraphs.
+function unwrap(text) {
+  const lines = clean(text).split('\n').map((l) => l.trim()).filter((l) => !/^\d{1,3}$/.test(l) && !/^(?:page|pahina)\s+\d+/i.test(l));
+  const lens = lines.filter((l) => l.length > 25).map((l) => l.length).sort((a, b) => a - b), full = lens[Math.floor(lens.length * 0.8)] || 80;
+  const out = [];
+  let gap = true;
+  for (const l of lines) {
+    if (!l) { gap = true; continue; }
+    const prev = out[out.length - 1], cue = /^(?:[\[(]|[•●▪◦*–-]\s|#|(?:tanong|sagot|basahin|pause|huminto)\b\s*[:\]])/i;
+    const cont = prev !== undefined && !looksHead(prev) && !looksHead(l) && !cue.test(l) && !/^[\[(].*[\])]$/.test(prev) &&
+      (/^\p{Ll}/u.test(l) || (!gap && lastLen >= full * 0.72 && !(lastLen < full * 0.85 && /[.?!”"]$/.test(prev))) || (gap && /[\p{L},;–-]$/u.test(prev) && lastLen >= full * 0.72));
+    if (cont) out[out.length - 1] = /\p{L}-$/u.test(prev) && /^\p{Ll}/u.test(l) ? prev.slice(0, -1) + l : prev + ' ' + l; else out.push(l);
+    lastLen = l.length; gap = false;
+  }
+  return out.join('\n\n');
+}
+let lastLen = 0;
 
 // ---------- Script ----------
 const INTRO = /^(?:pambungad|panimula|introduksiyon|introduksyon|introduction|intro)\b/;
@@ -394,6 +445,6 @@ function mdHtml(md) {
   return out.join('');
 }
 
-const api = { headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
+const api = { outlineList, unwrap, alike, headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Parse = api;
 })(this);

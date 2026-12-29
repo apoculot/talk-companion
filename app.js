@@ -192,58 +192,115 @@ screens.week = () => {
   if (late.length) h += `<div class="group"><h2>Date has passed</h2><button class="lnk s" data-act="allgiven">Mark as given</button></div><div class="card rowline">${late.map(partRow).join('')}</div>`;
   if (CODE && prepNew()) h += `<div class="note"><span><b>This week's prep is ready.</b> ${esc(PREPS.list.filter((f) => f.week === monday()).map((f) => PK[f.kind]).join(', '))}.</span><button class="btn main" data-go="prep">Open</button></div>`;
   if (CODE && (up.length || late.length)) h += `<button class="btn white" data-act="prep">Pick from this week's prep</button>`;
-  if (!up.length && !late.length) h += `<div class="empty">${PDF}<h2>No talks yet</h2><p>Add the PDF of your outline and your script, or look around with a practice talk first.</p><button class="btn main" data-go="add">Add a talk</button>${CODE ? '<button class="btn white" data-act="prep">Pick from this week\'s prep</button>' : ''}<button class="lnk" data-act="sample">Try a practice talk</button></div>`;
+  if (!up.length && !late.length) h += `<div class="empty">${PDF}<h2>No talks yet</h2><p>Add your outline and your script, or look around with a practice talk first.</p><button class="btn main" data-go="add">Add a talk</button>${CODE ? '<button class="btn white" data-act="prep">Pick from this week\'s prep</button>' : ''}<button class="lnk" data-act="sample">Try a practice talk</button></div>`;
   return h + '</div></div>' + nav('week');
 };
 
 // ---------- Add a talk ----------
-let file = null, form = null;
-const freshForm = () => ({ kind: 'public', date: nextDay(0), limit: 30, title: '', src: 'paste', script: '', doc: null, outline: '' });
+let file = null, sfile = null, form = null;
+const freshForm = () => ({ kind: 'public', date: nextDay(0), limit: 30, title: '', src: 'file', script: '', doc: null });
+const SCR = '<svg aria-hidden="true" width="54" height="68" viewBox="0 0 62 78" style="flex:none"><path d="M6 0h36l20 20v52a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6V6a6 6 0 0 1 6-6z" fill="#1F5FA8"/><path d="M42 0l20 20H48a6 6 0 0 1-6-6z" fill="#B7D2EE"/><path d="M12 30h38M12 39h38M12 48h38M12 57h24" stroke="#DCE9F7" stroke-width="3" stroke-linecap="round"/></svg>';
+const drop = (id, art, f, ask, hint, accept) => `<label class="drop ${f ? 'has' : ''}"><input id="${id}" type="file" ${accept} aria-label="${ask}">${art}<span><b>${f ? esc(f.name) : ask}</b><span class="s mute">${f ? 'Ready. Tap to change it.' : hint}</span></span></label>`;
+const ANYDOC = 'accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"';
+const formScript = (f) => (f.src === 'file' ? !!sfile : f.src === 'paste' ? !!f.script.trim() : !!f.doc);
 screens.add = () => {
-  if (!form) form = store.get('form', null) || freshForm();
-  const f = form;
+  if (!form) { form = Object.assign(freshForm(), store.get('form', null) || {}); if (form.src === 'none' || (form.src === 'doc' && !form.doc) || (form.src === 'paste' && !form.script.trim())) form.src = 'file'; }
+  const f = form, both = file && formScript(f);
   return back('Add a talk', 'week') + `<div class="body"><div class="in">
-  <label class="drop"><input id="pdf" type="file" accept="application/pdf,.pdf" aria-label="Choose the PDF of the outline">${PDF}<span><b id="pdfname">${file ? esc(file.name) : 'Choose the PDF outline'}</b><span class="s mute" id="pdfnote">${file ? 'Ready to read. Tap to change it.' : 'From Files, Messenger or email'}</span></span></label>
-  <div><p class="b" style="margin-bottom:8px">What kind of part is it?</p><div class="chips">${Object.keys(KIND).map((k) => `<button class="chip" data-act="kind" data-k="${k}" aria-pressed="${k === f.kind}">${KIND[k]}</button>`).join('')}</div></div>
+  <div class="stack"><h2>Outline</h2>${drop('pdf', PDF, file, 'Choose the outline', 'PDF, from Files, Messenger or email', 'accept="application/pdf,.pdf"')}</div>
+  <div class="stack"><h2>Script</h2>
+  ${f.src === 'file' ? drop('sfile', SCR, sfile, 'Choose the script', 'PDF, Word or text file', ANYDOC) : ''}
+  ${f.src === 'paste' ? `<textarea class="inp" style="margin:0" id="f-script" data-f="script" rows="7" aria-label="Script" placeholder="Paste the whole script here. The app puts each part under its section.">${esc(f.script)}</textarea>` : ''}
+  ${f.src === 'doc' ? `<button class="drop has" data-act="pickdoc" style="width:100%">${SCR}<span><b>${esc(f.doc ? f.doc.name : 'Choose a Google Doc')}</b><span class="s mute">Google Doc. Tap to change it.</span></span></button>` : ''}
+  <div class="chips">${[['file', 'Upload a file'], ['paste', 'Paste it'], ['doc', 'Google Doc']].filter((x) => x[0] !== f.src).map((x) => `<button class="chip s" data-act="src" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>
+  <p class="s mute">No script yet? Leave it empty and add it later.</p></div>
+  <div class="stack"><h2>What kind of part is it?</h2><div class="chips">${Object.keys(KIND).map((k) => `<button class="chip" data-act="kind" data-k="${k}" aria-pressed="${k === f.kind}">${KIND[k]}</button>`).join('')}</div></div>
   <div><label class="f" for="f-title">Title<input id="f-title" data-f="title" value="${esc(f.title)}" placeholder="Leave empty to use the outline's" autocomplete="off"></label>${IDEAS[f.kind].length ? `<div class="chips" style="margin-top:8px">${IDEAS[f.kind].map((t) => `<button class="chip s" data-act="idea" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}</div>
   <div class="two"><label class="f" for="f-date">Date<input id="f-date" type="date" data-f="date" value="${esc(f.date)}"></label><label class="f" for="f-limit">Minutes<input id="f-limit" type="number" inputmode="numeric" min="1" max="120" data-f="limit" value="${f.limit}"></label></div>
-  <div><p class="b" style="margin-bottom:8px">Where is the script?</p><div class="card rowline">${[['paste', 'Paste it', 'Copy from Claude or any note'], ['doc', 'Google Doc', f.doc ? esc(f.doc.name) : 'Pick one or paste its link'], ['none', 'Not ready yet', 'Start with the outline only']].map((s) => `<label class="opt" for="s-${s[0]}"><input id="s-${s[0]}" type="radio" name="src" data-act="src" value="${s[0]}" ${f.src === s[0] ? 'checked' : ''}><span><b>${s[1]}</b><span class="s mute">${s[2]}</span></span></label>`).join('')}</div></div>
-  ${f.src === 'paste' ? `<label class="f" for="f-script">Script<textarea id="f-script" data-f="script" rows="7" placeholder="Paste the whole script here. The app puts each part under its section.">${esc(f.script)}</textarea></label>` : ''}
-  ${f.src === 'doc' ? `<button class="btn" data-act="pickdoc">${f.doc ? 'Choose another Google Doc' : 'Choose a Google Doc'}</button>` : ''}
-  <p id="add-err" class="err" role="alert" hidden></p></div></div>
-  <div class="foot"><button class="btn main tall" id="read" data-act="read" style="width:100%">${file ? 'Read the outline' : 'Continue'}</button></div>`;
+  </div></div>
+  <div class="foot"><p id="add-err" class="err" role="alert" style="margin-bottom:10px" hidden></p><button class="btn main tall" id="read" data-act="read" style="width:100%">${both ? 'Read the outline and script' : file ? 'Read the outline' : formScript(f) ? 'Read the script' : 'Continue'}</button></div>`;
 };
 function toB64(f) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('That file could not be opened.')); r.readAsDataURL(f); }); }
+// Words of a file. Reads it on the phone; only a PDF made of pictures goes to Google Drive to be read.
+async function fileText(f, step, what) {
+  const r = await Files.read(f, (n, of) => step(`${what}, page ${n} of ${of}`));
+  if (r.kind !== 'pdf' || P.words(r.text) >= 25) return { text: r.text, kind: r.kind };
+  if (f.size > 15 * 1024 * 1024) throw new Error(`${f.name} is a scan and too big to read. Use one under 15 MB.`);
+  step(what + ' from a scan');
+  const g = await call('readPdf', { name: f.name, b64: await toB64(f) }, 150000);
+  if (P.words(g.text) < 5) throw new Error(`No words were found in ${f.name}. Try a clearer copy.`);
+  return { text: g.text, kind: 'pdf', pdfId: g.pdfId };
+}
+const scriptText = (r) => (r.kind === 'pdf' ? P.unwrap(r.text) : r.text);
+// Several outlines in one PDF: ask which one. The talk that matches the script or the title is listed first.
+let pick = null;
+function chooseOutline(list, script, title) {
+  const top = script.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 15).concat(title || []);
+  list.forEach((o) => { o.like = Math.max(0, ...top.map((l) => (P.words(l) < 25 ? P.alike(l.replace(/^#+\s*|\*\*/g, ''), o.title) : 0))) > 0.7; });
+  return new Promise((ok) => {
+    pick = { list, ok };
+    openSheet(`<h2>Which talk is it?</h2><p class="mute">This PDF has ${list.length} outlines.</p><input class="inp" id="olq" type="search" placeholder="Number or words in the title" autocomplete="off" style="margin:0"><div id="ollist" class="card rowline">${outlineRows('')}</div><button class="btn" data-act="closesheet">Cancel</button>`);
+  });
+}
+function outlineRows(q) {
+  const w = q.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const l = pick.list.map((o, i) => ({ o, i })).filter((x) => w.every((k) => (/^\d+$/.test(k) ? String(x.o.n || x.i + 1) === k : x.o.title.toLowerCase().includes(k)))).sort((a, b) => b.o.like - a.o.like || a.i - b.i);
+  return l.slice(0, 250).map((x) => `<button class="part" data-act="useoutline" data-i="${x.i}"><span class="m"><b class="num" ${String(x.o.n).length > 2 ? 'style="font-size:18px"' : ''}>${x.o.n || x.i + 1}</b></span><span class="t"><b>${esc(x.o.title)}</b>${x.o.like ? '<span class="blue">Matches your script</span>' : ''}</span>${ic('next')}</button>`).join('') || '<p class="mute" style="padding:14px 0">No outline matches.</p>';
+}
 async function readAll(btn) {
-  const f = form, say = (t) => { const e = $('#add-err'); if (e) { e.textContent = t; e.hidden = !t; if (t) e.scrollIntoView({ block: 'nearest' }); } };
+  const f = form, say = (t) => { const e = $('#add-err'); if (e) { e.textContent = t; e.hidden = !t; } };
   say('');
   const limit = Math.round(+f.limit);
   if (!(limit >= 1 && limit <= 120)) return say('Enter the minutes, from 1 to 120.');
   if (!f.date) return say('Choose the date.');
-  if (f.src === 'doc' && !f.doc) return say('Choose the Google Doc, or pick another option for the script.');
-  if (!file && !(f.src === 'paste' && f.script.trim()) && f.src !== 'doc' && !f.title.trim()) return say('Add the PDF outline, a script or a title.');
+  if (!file && !formScript(f) && !f.title.trim()) return say('Add the outline, a script or a title.');
   const label = btn.textContent; btn.disabled = true;
-  const step = (t) => { btn.innerHTML = `<span class="spin"></span>${t}`; };
+  const step = (t) => { btn.innerHTML = `<span class="spin"></span><span>${esc(t)}</span>`; };
   try {
-    let script = f.src === 'paste' ? f.script : '', out = null, pdf = {};
-    if (f.src === 'doc') { step('Getting the script'); const r = await call('readDoc', { id: f.doc.id }); script = r.text; }
+    let script = '', out = null, pdf = {}, split = '', keep = null;
+    if (f.src === 'paste') script = f.script;
+    else if (f.src === 'doc' && f.doc) { step('Getting the script'); script = (await call('readDoc', { id: f.doc.id })).text; }
+    else if (sfile) { step('Reading the script'); script = scriptText(await fileText(sfile, step, 'Reading the script')); if (P.words(script) < 5) throw new Error(`No words were found in ${sfile.name}.`); }
     if (file) {
       step('Reading the outline');
-      const r = await call('readPdf', { name: file.name, b64: await toB64(file) }, 120000);
-      out = P.parseOutline(r.text, limit); pdf = { pdfId: r.pdfId, pdfName: r.pdfName };
-      if (!r.text.trim()) throw new Error('No words were found in that PDF. Try a clearer copy, or continue with the script only.');
+      const r = await fileText(file, step, 'Reading the outline'), many = P.outlineList(r.text, limit);
+      let text = r.text;
+      if (many.length) { const i = await chooseOutline(many, script, f.title); if (i === null) { btn.disabled = false; btn.textContent = label; return; } text = many[i].text; pdf = { pdfName: file.name, outlineNo: many[i].n || 0 }; }
+      else { pdf = { pdfName: file.name, pdfId: r.pdfId || '' }; if (!r.pdfId && file.size < 15 * 1024 * 1024) keep = file; }
+      out = P.parseOutline(text, limit);
     }
-    let split = '';
     if (out && script.trim()) { const s = P.splitScript(script, out.sections); out.sections.forEach((x, i) => { x.script = s.parts[i]; }); split = s.how; }
     else if (!out && script.trim()) { out = P.sectionsFromScript(script, limit); out.how = 'script'; }
     else if (!out) out = { title: '', sections: [{ name: f.title.trim() || 'Bahagi', min: limit, points: [], refs: [], reads: [], script: '' }], how: 'blank' };
     draft = Object.assign({ id: uid('t'), kind: f.kind, date: f.date, limit, title: f.title.trim() || out.title || KIND[f.kind], notes: out.notes || [], sections: out.sections, how: out.how, split, created: Date.now() }, pdf);
-    store.set('draft', draft); go('check');
+    store.set('draft', draft); keepPdf = keep ? { id: draft.id, file: keep } : null; go('check');
   } catch (e) { say(e.message); }
   btn.disabled = false; btn.textContent = label;
 }
+// After saving, a copy of a single outline PDF goes to Drive, so "Open the original PDF" works.
+let keepPdf = null;
+async function storePdf(k) {
+  if (!online()) return;
+  try { const r = await call('readPdf', { name: k.file.name, b64: await toB64(k.file) }, 150000), t = talk(k.id); if (t && r.pdfId) { t.pdfId = r.pdfId; putTalk(t, true); refresh(); } } catch (e) { }
+}
+
+// ---------- Add or replace the script of a talk ----------
+let docFor = 'form';
+function scriptSheet() {
+  const t = talk(view.id), n = t.sections.length;
+  openSheet(`<h2>${hasScript(t) ? 'Replace the script' : 'Add the script'}</h2><p class="mute">${n > 1 ? `The app puts it into your ${n} sections by their titles. ` : ''}${hasScript(t) ? 'You can undo this.' : ''}</p>${drop('tfile', SCR, null, 'Choose the script', 'PDF, Word or text file', ANYDOC)}<textarea class="inp" id="wh" rows="5" style="margin:0" aria-label="Whole script" placeholder="Or paste it here"></textarea><p class="err" id="sc-err" role="alert" hidden></p><button class="btn main" data-act="usewhole">Use this script</button><div class="two"><button class="btn" data-act="tdoc">Google Doc</button><button class="btn" data-act="closesheet">Cancel</button></div>`);
+}
+function applyScript(id, text) {
+  const t = talk(id); if (!t || !text.trim()) return;
+  const old = t.sections.map((s) => s.script), r = P.splitScript(text, t.sections);
+  t.sections.forEach((s, i) => { s.script = r.parts[i]; }); putTalk(t); closeSheet();
+  if (view.name === 'talk') draw(); else go('talk/' + id);
+  toast(r.how === 'time' ? 'Divided by time, because no section titles matched. Check each section.' : 'Script added. Tap Rehearse to try it.', 'Undo', () => { t.sections.forEach((s, i) => { s.script = old[i]; }); putTalk(t); draw(); });
+}
+const scErr = (m) => { const e = $('#sc-err'); if (e) { e.textContent = m; e.hidden = !m; } };
 
 // ---------- Check the outline ----------
+const secScript = (s) => { if (!draft.sections.some((x) => (x.script || '').trim())) return ''; const e = P.estimate(s.script, CFG.wpm, CFG.readSecs), over = e.secs > s.min * 60 + 30; return `<span class="s ${over ? 'or b' : 'mute'}" style="display:block">${e.words ? `Script: ${e.words} words, about ${mmss(Math.round(e.secs / 10) * 10)}` : 'No script for this section'}</span>`; };
 const checkNote = (t) => {
   const n = t.sections.length, a = n === 1 ? '1 section' : n + ' sections';
   const first = { minutes: `${a} found in your PDF.`, headings: `${a} found. The PDF has no minutes, so I shared out the time.`, none: 'No sections were found in this PDF. Add them below.', script: `${a} found in your script.`, blank: 'Add sections if you want a timer for each one.' }[t.how] || `${a}.`;
@@ -257,14 +314,15 @@ screens.check = (v) => {
   return back(d.editing ? 'Edit the outline' : 'Check the outline', d.editing ? 'talk/' + d.id : 'add') + `<div class="body"><div class="in">
   <p class="mute" style="padding:0 4px">${checkNote(d)}</p>
   ${d.split === 'time' ? '<div class="note warn"><span><b>Check where the script was cut.</b> It has no matching headings, so I divided it by the planned minutes. You can move text later with Edit script.</span></div>' : ''}
+  ${!d.editing && d.sections.some((s) => (s.script || '').trim()) && d.split !== 'time' ? `<div class="note"><span><b>Script added.</b> ${d.sections.length > 1 ? 'Each part is under its section, with the time it should take.' : 'It is ready to rehearse.'}</span></div>` : ''}
   <label class="f" for="d-title">Title<input id="d-title" value="${esc(d.title)}" autocomplete="off"></label>
   ${d.editing ? `<div class="two"><label class="f" for="d-date">Date<input id="d-date" type="date" value="${esc(d.date)}"></label><label class="f" for="d-limit">Minutes<input id="d-limit" type="number" inputmode="numeric" min="1" max="120" value="${d.limit}"></label></div>` : ''}
-  <div class="card rowline">${d.sections.map((s, i) => `<div class="sec"><div class="n"><textarea rows="1" data-sec="${i}" aria-label="Title of section ${i + 1}">${esc(s.name)}</textarea><span class="s ${s.refs.length ? 'blue' : 'mute'}">${s.refs.length ? esc(s.refs.join('; ')) : 'No scripture'}</span></div>
+  <div class="card rowline">${d.sections.map((s, i) => `<div class="sec"><div class="n"><textarea rows="1" data-sec="${i}" aria-label="Title of section ${i + 1}">${esc(s.name)}</textarea><span class="s ${s.refs.length ? 'blue' : 'mute'}">${s.refs.length ? esc(s.refs.join('; ')) : 'No scripture'}</span>${secScript(s)}</div>
   <div class="step"><button data-act="min" data-i="${i}" data-d="-1" aria-label="One minute less"><span>−</span></button><span><b class="num" id="m${i}">${ml(s.min)}</b>min</span><button data-act="min" data-i="${i}" data-d="1" aria-label="One minute more"><span>+</span></button></div>
   ${d.sections.length > 1 ? `<button class="ib" style="width:32px;color:#8A7B81" data-act="delsec" data-i="${i}" aria-label="Remove section ${i + 1}">${ic('x')}</button>` : ''}</div>`).join('')}</div>
   <button class="lnk" data-act="addsec" style="align-self:flex-start;padding:0 4px">Add a section</button></div></div>
   <div class="foot" style="display:flex;flex-direction:column;gap:12px"><div class="bars" id="cb" style="width:100%"></div><div style="display:flex;justify-content:space-between;align-items:baseline;width:100%"><b style="font-size:20px" id="ct"></b><span class="b" id="cn"></span></div>
-  <button class="btn main tall" data-act="savecheck" style="width:100%">${d.editing ? 'Save' : 'Save and open script'}</button></div>`;
+  ${d.editing ? '<button class="btn main tall" data-act="savecheck" style="width:100%">Save</button>' : '<div class="two" style="width:100%;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr)"><button class="btn tall" data-act="savecheck" data-to="talk">Save</button><button class="btn main tall" data-act="savecheck" data-to="run">Save and rehearse</button></div>'}</div>`;
 };
 const grow = (el) => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
 after.check = () => { document.querySelectorAll('.sec textarea').forEach(grow); checkSum(); };
@@ -283,9 +341,10 @@ screens.talk = (v) => {
   const r = runsOf(t.id), has = hasScript(t), est = t.sections.reduce((a, s) => a + P.estimate(s.script, CFG.wpm, CFG.readSecs).secs, 0), n = asks(t);
   return back(t.title, t.givenOn ? 'library' : 'week') + `<div class="body"><div class="in">
   <p class="mute" style="padding:0 4px;margin-top:-6px">${KIND[t.kind]}, ${t.limit} minutes. ${t.givenOn ? 'Given ' + esc(nice(t.givenOn, 1)) + (t.givenSecs ? ' in ' + mmss(t.givenSecs) : '') : esc(nice(t.date))}${t.place ? '. ' + esc(t.place) : ''}</p>
-  <div class="two"><button class="btn main" data-go="script/${esc(t.id)}">${has ? 'Open script' : 'Open outline'}</button><button class="btn" data-act="rehearse" data-id="${esc(t.id)}">Rehearse</button></div>
+  <div class="two"><button class="btn ${has ? 'main' : ''}" data-go="script/${esc(t.id)}">${has ? 'Open script' : 'Open outline'}</button><button class="btn" data-act="rehearse" data-id="${esc(t.id)}">Rehearse</button></div>
   ${has && !n ? `<p class="s ${est > t.limit * 60 + 30 ? 'or b' : 'mute'}" style="padding:0 4px">The script should take about ${mmss(Math.round(est / 10) * 10)} at ${CFG.wpm} words a minute.</p>` : ''}
-  <div class="card rowline">${t.sections.map((s, i) => { const e = P.estimate(s.script, CFG.wpm, CFG.readSecs); return `<button class="part" data-go="edit/${esc(t.id)}/${i}"><span class="m"><b class="num" ${ml(s.min).length > 3 ? 'style="font-size:18px"' : ""}>${ml(s.min)}</b>min</span><span class="t"><b>${esc(s.name)}</b><span class="mute">${e.words ? e.words + ' words' : s.points && s.points.length ? s.points.length + ' outline points, no script' : 'No script'}${s.refs && s.refs.length ? '. ' + esc(s.refs.slice(0, 2).join('; ')) : ''}</span></span>${ic('next')}</button>`; }).join('')}</div>
+  <div class="card rowline">${t.sections.map((s, i) => { const e = P.estimate(s.script, CFG.wpm, CFG.readSecs); return `<button class="part" data-go="edit/${esc(t.id)}/${i}"><span class="m"><b class="num" ${ml(s.min).length > 3 ? 'style="font-size:18px"' : ""}>${ml(s.min)}</b>min</span><span class="t"><b>${esc(s.name)}</b><span class="mute">${e.words ? e.words + ' words' : s.points && s.points.length ? s.points.length + (s.points.length === 1 ? ' outline point' : ' outline points') + ', no script' : 'No script'}${s.refs && s.refs.length ? '. ' + esc(s.refs.slice(0, 2).join('; ')) : ''}</span></span>${ic('next')}</button>`; }).join('')}</div>
+  ${has ? '' : `<button class="btn main" data-act="whole">Add the script</button>`}
   <div class="two"><button class="btn" data-go="edit/${esc(t.id)}/0">Edit script</button><button class="btn" data-go="check/${esc(t.id)}">Edit outline</button></div>
   ${t.pdfId ? `<a class="btn" href="https://drive.google.com/file/d/${encodeURIComponent(t.pdfId)}/view" target="_blank" rel="noopener">Open the original PDF</a>` : ''}
   ${r.length ? `<h2 style="padding:0 4px">Rehearsals</h2><div class="card rowline">${r.slice().reverse().map((x) => runRow(x, r.indexOf(x) + 1)).join('')}</div>` : ''}
@@ -300,7 +359,7 @@ let editTimer = 0;
 screens.edit = (v) => {
   const t = talk(v.id); if (!t) return gone();
   const i = Math.min(Math.max(+v.n || 0, 0), t.sections.length - 1), s = t.sections[i];
-  return back('Edit script', 'talk/' + t.id, `<button class="lnk s" data-act="whole">Paste whole script</button>`) + `
+  return back('Edit script', 'talk/' + t.id, `<button class="lnk s" data-act="whole">${hasScript(t) ? 'Replace script' : 'Add script'}</button>`) + `
   <div class="tabs">${t.sections.map((x, k) => `<button class="chip s" data-act="sec" data-i="${k}" aria-pressed="${k === i}">${k + 1}. ${esc(x.name)}</button>`).join('')}</div>
   <div class="edit"><div style="display:flex;justify-content:space-between;gap:10px" class="s"><span class="mute">${ml(s.min)} minutes planned</span><b id="est"></b></div>
   <textarea class="inp" id="ed" data-i="${i}" aria-label="Script of ${esc(s.name)}" placeholder="Type or paste this section's script">${esc(s.script)}</textarea>
@@ -537,7 +596,7 @@ screens.settings = () => back('Settings', 'week') + `<div class="body"><div clas
 
 // ---------- Panels ----------
 function openSheet(html) { sheet.innerHTML = `<div role="dialog" aria-modal="true">${html}</div>`; sheet.hidden = false; const f = $('input,textarea,button', sheet); if (f && !/INPUT|TEXTAREA/.test(f.tagName)) f.focus({ preventScroll: true }); }
-function closeSheet() { sheet.hidden = true; sheet.innerHTML = ''; }
+function closeSheet() { sheet.hidden = true; sheet.innerHTML = ''; if (pick) { const p = pick; pick = null; p.ok(null); } }
 let toastTimer = 0;
 function toast(t, label, fn) {
   toastEl.innerHTML = `<span>${esc(t)}</span>${label ? `<button>${esc(label)}</button>` : ''}`; toastEl.hidden = false;
@@ -547,6 +606,11 @@ function toast(t, label, fn) {
 function connectSheet(err) {
   openSheet(`<h2>Enter your app code</h2><p class="mute">Five groups of four letters and numbers. It is needed once on each device.</p><input class="inp" id="code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="ABCD-EFGH-JKMN-PQRS-TUVW" style="text-transform:uppercase"><p class="err" id="code-err" role="alert" ${err ? '' : 'hidden'}>${esc(err || '')}</p><button class="btn main" data-act="trycode">Connect</button><button class="btn" data-act="closesheet">Cancel</button>`);
   $('#code').focus();
+}
+async function tookDoc(id, name) {
+  if (docFor === 'form') { form.doc = { id, name }; form.src = 'doc'; closeSheet(); redrawAdd(); return; }
+  const t = docFor; $('#doclist').innerHTML = '<p class="mute" style="padding:14px 0">Getting the script…</p>';
+  try { applyScript(t, (await call('readDoc', { id })).text); } catch (e) { if ($('#doclist')) $('#doclist').innerHTML = `<p class="err" style="padding:14px 0">${esc(e.message)}</p>`; }
 }
 async function docSheet(q) {
   if ($('#doclist')) $('#doclist').innerHTML = '<p class="mute">Looking…</p>';
@@ -606,20 +670,22 @@ const acts = {
   over(b) { closeSheet(); openLive(talk(b.dataset.id), true); saveLive(); go('script/' + b.dataset.id); },
   kind(b) { const f = form, k = b.dataset.k; f.kind = k; f.limit = LIMIT[k]; f.date = k === 'public' ? nextDay(0) : nextDay(+CFG.midday); redrawAdd(); },
   idea(b) { form.title = b.dataset.t; if (LONG[form.title]) form.limit = LONG[form.title]; redrawAdd(); },
-  src(b) { form.src = b.value; redrawAdd(); if (form.src === 'doc' && !form.doc) docSheet(''); },
-  pickdoc: () => docSheet(''),
-  docfind() { const v = $('#docq').value.trim(); if (/docs\.google\.com|^[-\w]{30,}$/.test(v)) { form.doc = { id: v, name: 'Google Doc from your link' }; closeSheet(); redrawAdd(); } else docSheet(v); },
-  usedoc(b) { form.doc = { id: b.dataset.id, name: b.dataset.n }; closeSheet(); redrawAdd(); },
+  src(b) { if (b.dataset.v === 'doc') { docFor = 'form'; docSheet(''); return; } form.src = b.dataset.v; redrawAdd(); if (form.src === 'paste') $('#f-script').focus(); },
+  pickdoc: () => { docFor = 'form'; docSheet(''); },
+  useoutline(b) { const p = pick; pick = null; closeSheet(); p.ok(+b.dataset.i); },
+  docfind() { const v = $('#docq').value.trim(); if (/docs\.google\.com|^[-\w]{30,}$/.test(v)) tookDoc(v, 'Google Doc from your link'); else docSheet(v); },
+  usedoc: (b) => tookDoc(b.dataset.id, b.dataset.n),
   read: (b) => readAll(b),
   min(b) { const s = draft.sections[+b.dataset.i]; const d = +b.dataset.d, whole = Math.abs(s.min - Math.round(s.min)) < 0.01; s.min = Math.min(120, Math.max(1, whole ? Math.round(s.min) + d : d > 0 ? Math.ceil(s.min) : Math.floor(s.min))); $('#m' + b.dataset.i).textContent = ml(s.min); checkSum(); },
   delsec(b) { const i = +b.dataset.i, s = draft.sections[i]; if (s.script && s.script.trim()) { const to = draft.sections[i ? i - 1 : 1]; to.script = i ? to.script + '\n\n' + s.script : s.script + '\n\n' + to.script; } draft.sections.splice(i, 1); keepScroll(); if (s.script && s.script.trim()) toast('Its script moved to the section beside it.'); },
   addsec() { draft.sections.push({ name: 'Bagong bahagi', min: 1, points: [], refs: [], reads: [], script: '' }); keepScroll(); const l = document.querySelectorAll('.sec textarea'); l[l.length - 1].focus(); l[l.length - 1].select(); },
-  savecheck() {
+  savecheck(b) {
     const d = draft; d.title = d.title.trim() || KIND[d.kind]; d.sections.forEach((s, i) => { s.name = s.name.replace(/\s+/g, ' ').trim() || 'Bahagi ' + (i + 1); if (!s.refs.length) s.refs = P.refsIn(s.script); });
     const edit = d.editing; delete d.editing; delete d.how; delete d.split;
     if (edit && live && live.id === d.id) { live = null; saveLive(); }
-    putTalk(d); draft = null; store.del('draft'); form = null; store.del('form'); file = null;
-    if (edit) go('talk/' + d.id, true); else { history.replaceState(null, '', '#talk/' + d.id); go('script/' + d.id); }
+    putTalk(d); draft = null; store.del('draft'); form = null; store.del('form'); file = sfile = null;
+    if (keepPdf && keepPdf.id === d.id) storePdf(keepPdf); keepPdf = null;
+    if (edit) go('talk/' + d.id, true); else { history.replaceState(null, '', '#talk/' + d.id); if (b.dataset.to === 'run') { openLive(d, true); saveLive(); go('script/' + d.id); } else route(); }
   },
   given() { const t = talk(view.id); t.givenOn = t.date <= today() ? t.date : today(); const r = runsOf(t.id).filter((x) => x.kind === 'given').pop(); if (r) t.givenSecs = r.total; putTalk(t); draw(); toast('Moved to the Library.', 'Undo', () => { t.givenOn = ''; putTalk(t); refresh(); }); },
   reuse() { const o = talk(view.id), t = JSON.parse(JSON.stringify(o)); Object.assign(t, { id: uid('t'), created: Date.now(), givenOn: '', givenSecs: 0, date: t.kind === 'public' ? nextDay(0) : nextDay(+CFG.midday) }); putTalk(t); go('talk/' + t.id); toast('Copied for ' + nice(t.date) + '. Change the date in Edit outline.'); },
@@ -629,8 +695,9 @@ const acts = {
   ins(b) { const e = $('#ed'), t = b.dataset.t, at = e.selectionStart; let x = t; if (!at || e.value[at - 1] === '\n') x = x.replace(/^\n/, ''); const c = x.indexOf('|'); x = x.replace('|', ''); e.focus(); e.setRangeText(x, at, e.selectionEnd, 'end'); if (c >= 0) e.setSelectionRange(at + c, at + c); e.dispatchEvent(new Event('input', { bubbles: true })); },
   hi() { const e = $('#ed'), a = e.selectionStart, z = e.selectionEnd, s = e.value.slice(a, z); if (!s.trim() || s.includes('\n')) { toast('Select a few words in one paragraph first.'); return; } e.focus(); e.setRangeText(/^\*\*.*\*\*$/.test(s) ? s.slice(2, -2) : '**' + s.trim() + '**' + (/\s$/.test(s) ? ' ' : ''), a, z, 'end'); e.dispatchEvent(new Event('input', { bubbles: true })); },
   doneedit() { saveEdit(); go('talk/' + view.id); },
-  whole() { saveEdit(); openSheet(`<h2>Paste the whole script</h2><p class="mute">This replaces the script in every section. Keep your section titles in the text so the app knows where to divide it.</p><textarea class="inp" id="wh" rows="9" aria-label="Whole script"></textarea><button class="btn main" data-act="usewhole">Use this script</button><button class="btn" data-act="closesheet">Cancel</button>`); },
-  usewhole() { const v = $('#wh').value, t = talk(view.id); if (!v.trim()) return; const old = t.sections.map((s) => s.script), r = P.splitScript(v, t.sections); t.sections.forEach((s, i) => { s.script = r.parts[i]; }); putTalk(t); closeSheet(); draw(); toast(r.how === 'time' ? 'No matching titles, so I divided it by time. Check each section.' : 'Script replaced.', 'Undo', () => { t.sections.forEach((s, i) => { s.script = old[i]; }); putTalk(t); draw(); }); },
+  whole() { if (view.name === 'edit') saveEdit(); scriptSheet(); },
+  usewhole() { const v = $('#wh').value; if (!v.trim()) return scErr('Choose a file or paste the script first.'); applyScript(view.id, v); },
+  tdoc() { docFor = view.id; closeSheet(); docSheet(''); },
   play() { stamp(); live.on = !live.on; live.last = Date.now(); saveLive(); wake(true); clock(); },
   next() { const t = talk(view.id); stamp(); if (live.sec === t.sections.length - 1) return finish(); live.sec++; saveLive(); section(t); clock(); },
   prev() { if (!live.sec) return; stamp(); live.sec--; saveLive(); section(talk(view.id)); clock(); },
@@ -648,14 +715,19 @@ function keepScroll() { const y = ($('.body') || {}).scrollTop; draw(); if ($('.
 
 document.addEventListener('click', (e) => {
   const g = e.target.closest('[data-go]'), a = e.target.closest('[data-act]');
-  if (a && a.type !== 'radio') { const f = acts[a.dataset.act]; if (f) f(a); }
+  if (a) { const f = acts[a.dataset.act]; if (f) f(a); }
   else if (g) { if (view.name === 'edit') saveEdit(); go(g.dataset.go); }
   else if (e.target === sheet) closeSheet();
 });
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.id === 'pdf' && t.files[0]) { file = t.files[0]; $('#pdfname').textContent = file.name; $('#pdfnote').textContent = 'Ready to read. Tap to change it.'; $('#read').textContent = 'Read the outline'; }
-  else if (t.type === 'radio' && t.dataset.act) acts[t.dataset.act](t);
+  if (t.id === 'pdf' && t.files[0]) { file = t.files[0]; redrawAdd(); }
+  else if (t.id === 'sfile' && t.files[0]) { sfile = t.files[0]; redrawAdd(); }
+  else if (t.id === 'tfile' && t.files[0]) {
+    const f = t.files[0], id = view.id, b = $('[data-act=usewhole]'), step = (x) => { if (b) b.innerHTML = `<span class="spin"></span><span>${esc(x)}</span>`; };
+    scErr(''); b.disabled = true; step('Reading ' + f.name);
+    fileText(f, step, 'Reading the script').then((r) => { const x = scriptText(r); if (P.words(x) < 5) throw new Error(`No words were found in ${f.name}.`); if (!sheet.hidden) applyScript(id, x); }).catch((e) => { scErr(e.message); b.disabled = false; b.textContent = 'Use this script'; t.value = ''; });
+  }
   else if (t.dataset.c) { const r = { wpm: [60, 200], readSecs: [5, 120], midday: [0, 6] }[t.dataset.c], v = Math.round(+t.value); if (v >= r[0] && v <= r[1]) { CFG[t.dataset.c] = v; if (t.dataset.c === 'wpm') CFG.paced = false; saveCfg(); toast('Saved.'); } else { t.value = CFG[t.dataset.c]; toast(`Use a number from ${r[0]} to ${r[1]}.`); } }
 });
 document.addEventListener('input', (e) => {
@@ -666,6 +738,7 @@ document.addEventListener('input', (e) => {
   else if (t.id === 'd-date') { if (t.value) draft.date = t.value; }
   else if (t.id === 'd-limit') { const v = Math.round(+t.value); if (v >= 1 && v <= 120) { draft.limit = v; checkSum(); } }
   else if (t.id === 'ed') { showEst(); clearTimeout(editTimer); editTimer = setTimeout(saveEdit, 800); }
+  else if (t.id === 'olq') { $('#ollist').innerHTML = outlineRows(t.value); }
   else if (t.id === 'lib') { libQ = t.value; $('#liblist').innerHTML = libList(); }
 });
 document.addEventListener('keydown', (e) => {

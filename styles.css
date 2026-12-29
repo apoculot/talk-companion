@@ -57,7 +57,9 @@ label.f{display:block;font-weight:700}
 label.f input,label.f select,label.f textarea,.inp{display:block;width:100%;margin-top:6px;min-height:52px;border:1px solid var(--field);border-radius:14px;background:#fff;font-size:17px;font-weight:400;padding:0 14px;-webkit-appearance:none;appearance:none}
 label.f textarea,textarea.inp{padding:12px 14px;line-height:1.5;resize:vertical}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--wine);box-shadow:0 0 0 3px #F1DCE3}
-input[type=date]{text-align:left}
+input[type=date]{text-align:left;line-height:50px;padding-top:0;padding-bottom:0}
+input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0;height:50px;line-height:50px}
+.stack{display:flex;flex-direction:column;gap:10px}
 .rowline>*+*{border-top:1px solid var(--line2)}
 .note{border-radius:18px;padding:14px 16px;background:var(--blue-l);color:#163F70;display:flex;flex-direction:column;gap:8px}
 .note.warn{background:var(--or-l);color:#5E2A08}
@@ -90,6 +92,7 @@ input[type=date]{text-align:left}
 .drop{background:#fff;border:2px dashed #C99AA9;border-radius:22px;padding:18px 16px;display:flex;align-items:center;gap:16px;cursor:pointer;position:relative}
 .drop input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 .drop:focus-within{border-color:var(--wine)}
+.drop.has{border-style:solid;border-color:#DCC5CD}
 .drop b{display:block;font-size:18px;line-height:1.25;overflow-wrap:anywhere}
 .opt{display:flex;align-items:center;gap:14px;min-height:60px;padding:8px 0;cursor:pointer}
 .opt input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--wine)}
