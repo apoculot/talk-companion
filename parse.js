@@ -20,6 +20,16 @@ function refsIn(text) {
   return out;
 }
 
+// Turns a heading in capitals into normal case, keeping names (Berea, Ukraine) the way the text around it writes them.
+function headCase(head, text) {
+  if (head.includes(' · ')) return head.split(' · ').map((x) => headCase(x, text)).join(' · ');
+  return sentenceCase(head).replace(/\p{Ll}{3,}/gu, (w, at, all) => {
+    if (at && /\p{L}/u.test(all[at - 1])) return w;
+    const up = w[0].toUpperCase() + w.slice(1), edge = '(?![\\p{L}])';
+    return new RegExp('[\\p{Ll},][\\s-]' + up + edge, 'u').test(text) && !new RegExp('(^|[^\\p{L}])' + w + edge, 'u').test(text) ? up : w;
+  });
+}
+
 // ---------- Small helpers ----------
 const clean = (t) => String(t || '').replace(/\r\n?/g, '\n').replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/[\u200b\ufeff]/g, '').replace(/\f/g, '\n\n').replace(/[ \t]+/g, ' ');
 const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -339,10 +349,51 @@ function prepItem(it, kind) {
 }
 function prepList(files) {
   const out = [];
-  files.forEach((f) => { if (f && Array.isArray(f.items)) out.push({ kind: f.kind, week: f.week, label: f.label || f.week, items: f.items.filter((i) => i && i.md && i.id !== 'sched' && !/walang ihahanda/i.test(i.md.slice(0, 120))).map((i) => ({ id: f.kind + '-' + f.week + '-' + i.id, tag: (i.tags || []).join(', '), talk: prepItem(i, f.kind) })) }); });
+  files.forEach((f) => { if (f && f.kind !== 'bantayan' && Array.isArray(f.items)) out.push({ kind: f.kind, week: f.week, label: f.label || f.week, items: f.items.filter((i) => i && i.md && i.id !== 'sched' && !/walang ihahanda/i.test(i.md.slice(0, 120))).map((i) => ({ id: f.kind + '-' + f.week + '-' + i.id, tag: (i.tags || []).join(', '), talk: prepItem(i, f.kind) })) }); });
   return out;
 }
 
-const api = { prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
+// The simple markdown of the weekly prep files to safe HTML: everything is escaped first, and only https links are kept.
+const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function inline(t) {
+  const keep = [];
+  t = esc(t).replace(/\[([^\[\]]+)\]\((https:\/\/(?:[^()\s]|\([^()\s]*\))+)\)/g, (m, a, u) => { keep.push([a, u]); return '\u0001' + (keep.length - 1) + '\u0002'; });
+  const style = (x) => x.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*(\[[^\[\]]+\])\*/g, '$1').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>').replace(/\[([^\[\]]{2,160})\]/g, '<span class="cue">$1</span>');
+  return style(t).replace(/\u0001(\d+)\u0002/g, (m, i) => `<a href="${keep[i][1]}" target="_blank" rel="noopener">${style(keep[i][0])}</a>`);
+}
+function mdHtml(md) {
+  const lines = clean(md).split('\n'), out = [], raw = String(md || '').replace(/\r\n?/g, '\n').split('\n');
+  let para = [], list = null, rows = null, ans = false;
+  const endPara = () => { if (para.length) out.push('<p>' + para.map(inline).join('<br>') + '</p>'); para = []; };
+  const endList = () => { if (list) out.push(`<${list.tag}>` + list.items.map((x) => '<li>' + inline(x.t) + (x.sub.length ? '<ul>' + x.sub.map((y) => '<li>' + inline(y) + '</li>').join('') + '</ul>' : '') + '</li>').join('') + `</${list.tag}>`); list = null; };
+  const endRows = () => { if (rows) { const h = rows.head ? rows.r.shift() : null; out.push('<div class="tb"><table>' + (h ? '<thead><tr>' + h.map((c) => '<th>' + inline(c) + '</th>').join('') + '</tr></thead>' : '') + '<tbody>' + rows.r.map((r) => '<tr>' + r.map((c) => '<td>' + inline(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>'); } rows = null; };
+  const end = () => { endPara(); endList(); endRows(); };
+  const endAns = () => { if (ans) { end(); out.push('</div>'); ans = false; } };
+  lines.forEach((l0, i) => {
+    const l = l0.trim(); let m;
+    if (!l) { end(); return; }
+    if (/^\|.*\|$/.test(l)) {
+      endPara(); endList();
+      if (/^\|[\s:|-]+\|$/.test(l)) { if (rows) rows.head = true; return; }
+      rows = rows || { r: [], head: false }; rows.r.push(l.slice(1, -1).split('|').map((c) => c.trim())); return;
+    }
+    endRows();
+    if ((m = l.match(/^(#{1,6})\s+(.+)$/))) { end(); endAns(); out.push(`<h3 class="${m[1].length > 3 ? 'h4' : ''}">${inline(m[2])}</h3>`); return; }
+    if ((m = l.match(/^\*\*([^*]{2,40}):\*\*$/))) { end(); endAns(); if (/^(answer|sagot)$/i.test(m[1])) { out.push('<div class="ans">'); ans = true; } out.push('<h3 class="h4">' + esc(m[1]) + '</h3>'); return; }
+    if ((m = l.match(/^(?:[-•]|(\d{1,2})\.)\s+(.+)$/))) {
+      endPara(); const tag = m[1] ? 'ol' : 'ul', deep = /^\s{2,}|^\t/.test(raw[i] || '');
+      if (list && deep) { list.items[list.items.length - 1].sub.push(m[2]); return; }
+      if (!list || list.tag !== tag) { endList(); list = { tag, items: [] }; }
+      list.items.push({ t: m[2], sub: [] }); return;
+    }
+    if (/^&?>\s?/.test(l)) { end(); out.push('<blockquote>' + inline(l.replace(/^>\s?/, '')) + '</blockquote>'); return; }
+    if (/^[-_*]{3,}$/.test(l)) { end(); return; }
+    endList(); para.push(l);
+  });
+  end(); endAns();
+  return out.join('');
+}
+
+const api = { headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Parse = api;
 })(this);

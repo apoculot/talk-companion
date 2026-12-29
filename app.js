@@ -25,7 +25,7 @@ function saveData() {
 const PATHS = {
   back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', plus: '<path d="M12 5v14M5 12h14"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/>',
   cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', lib: '<path d="M5 4h4v16H5zM9 4h4v16H9zM14.5 5l3.8-1 3.7 15-3.8 1z"/>', clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
-  find: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>'
+  book: '<path d="M12 6.5C10 5 7.5 4.5 4 4.5v14c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2v-14c-3.5 0-6 .5-8 2zM12 6.5v14"/>', find: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>'
 };
 const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
 const PDF = '<svg aria-hidden="true" width="54" height="68" viewBox="0 0 62 78" style="flex:none"><path d="M6 0h36l20 20v52a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6V6a6 6 0 0 1 6-6z" fill="#7A1F3D"/><path d="M42 0l20 20H48a6 6 0 0 1-6-6z" fill="#D9A3B3"/><path d="M12 32h38M12 41h38M12 50h26" stroke="#F3D5DE" stroke-width="3" stroke-linecap="round"/><text x="12" y="69" fill="#fff" font-size="13" font-weight="800">PDF</text></svg>';
@@ -128,6 +128,7 @@ async function sync(force) {
     if (got && view.name !== 'script') toast(got === 1 ? 'A new part from Claude is ready.' : got + ' new parts from Claude are ready.');
   } catch (e) { trouble = e.message; if (e.code) refresh(); }
   syncing = false;
+  if (ok) loadPrep();
   if (again) { again = false; setTimeout(sync, 50); }
   return ok;
 }
@@ -149,7 +150,7 @@ let view = { name: 'week' }, libQ = '', libTab = 0;
 const screens = {};
 function route() {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, '')), a = h.split('/');
-  view = { name: screens[a[0]] ? a[0] : 'week', id: a[1], n: a[2] };
+  view = { name: screens[a[0]] ? a[0] : 'week', id: a[1], n: a[2], k: a[3] };
   closeSheet(); draw();
 }
 const go = (h, swap) => { if (location.hash === '#' + h) draw(); else if (swap) { history.replaceState(null, '', '#' + h); route(); } else location.hash = h; };
@@ -160,9 +161,9 @@ function draw() {
 }
 const after = {};
 // A background update must not disturb typing, the timer or an open panel.
-function refresh() { if (sheet.hidden && ['week', 'library', 'runs', 'settings', 'talk'].includes(view.name) && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { const b = $('.body'), y = b ? b.scrollTop : 0; draw(); if ($('.body')) $('.body').scrollTop = y; } }
+function refresh() { if (sheet.hidden && ['week', 'prep', 'library', 'runs', 'settings', 'talk'].includes(view.name) && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { const b = $('.body'), y = b ? b.scrollTop : 0; draw(); if ($('.body')) $('.body').scrollTop = y; } }
 const back = (title, to, extra) => `<header class="head back"><div><button class="ib" data-go="${esc(to)}" aria-label="Back">${ic('back')}</button><h1>${esc(title)}</h1>${extra || ''}</div></header>`;
-const nav = (on) => `<nav class="nav"><div>${[['week', 'cal', 'This week'], ['library', 'lib', 'Library'], ['runs', 'clock', 'Rehearsals']].map((x) => `<button data-go="${x[0]}" ${x[0] === on ? 'aria-current="page"' : ''}>${ic(x[1])}${x[2]}</button>`).join('')}</div></nav>`;
+const nav = (on) => `<nav class="nav"><div>${[['week', 'cal', 'This week'], ['prep', 'book', 'Weekly prep'], ['library', 'lib', 'Library'], ['runs', 'clock', 'Rehearsals']].map((x) => `<button data-go="${x[0]}" ${x[0] === on ? 'aria-current="page"' : ''}>${ic(x[1])}${x[2]}</button>`).join('')}</div></nav>`;
 const gone = () => `${back('Not found', 'week')}<div class="body"><div class="in"><p>This talk was deleted.</p></div></div>`;
 
 function partRow(t) {
@@ -189,6 +190,7 @@ screens.week = () => {
   up.filter((t) => t !== top).forEach((t) => { const k = t.date + '|' + (isMid(t) ? 'Midweek meeting' : KIND[t.kind]); (groups[k] = groups[k] || []).push(t); });
   Object.keys(groups).sort().forEach((k) => { const g = k.split('|'); h += `<div class="group"><h2>${g[1]}</h2><span class="s mute">${esc(nice(g[0]))}</span></div><div class="card rowline">${groups[k].map(partRow).join('')}</div>`; });
   if (late.length) h += `<div class="group"><h2>Date has passed</h2><button class="lnk s" data-act="allgiven">Mark as given</button></div><div class="card rowline">${late.map(partRow).join('')}</div>`;
+  if (CODE && prepNew()) h += `<div class="note"><span><b>This week's prep is ready.</b> ${esc(PREPS.list.filter((f) => f.week === monday()).map((f) => PK[f.kind]).join(', '))}.</span><button class="btn main" data-go="prep">Open</button></div>`;
   if (CODE && (up.length || late.length)) h += `<button class="btn white" data-act="prep">Pick from this week's prep</button>`;
   if (!up.length && !late.length) h += `<div class="empty">${PDF}<h2>No talks yet</h2><p>Add the PDF of your outline and your script, or look around with a practice talk first.</p><button class="btn main" data-go="add">Add a talk</button>${CODE ? '<button class="btn white" data-act="prep">Pick from this week\'s prep</button>' : ''}<button class="lnk" data-act="sample">Try a practice talk</button></div>`;
   return h + '</div></div>' + nav('week');
@@ -446,6 +448,82 @@ function libList() {
 screens.library = () => `<header class="head"><div><h1>Library</h1></div></header><div class="body"><div class="in"><label class="find" for="lib">${ic('find')}<input id="lib" type="search" value="${esc(libQ)}" placeholder="Topic, scripture or word" autocomplete="off" enterkeyhint="search"></label>
 <div class="chips">${['All', 'Public talks', 'Midweek'].map((x, i) => `<button class="chip" data-act="libtab" data-i="${i}" aria-pressed="${i === libTab}">${x}</button>`).join('')}</div><div id="liblist" style="display:flex;flex-direction:column;gap:10px">${libList()}</div></div></div>` + nav('library');
 
+// ---------- Weekly prep: what the Monday tasks saved ----------
+const PK = { midweek: 'Midweek', bantayan: 'Bantayan', talks: '5-minute talks' };
+let PREPS = store.get('preps', { list: [], files: {}, at: 0, seen: '' }), prepBusy = false, prepErr = '';
+const monday = () => { const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return iso(d); };
+const prepWeeks = () => [...new Set(PREPS.list.map((f) => f.week))].sort();
+const prepFile = (kind, week) => { const f = PREPS.list.find((x) => x.kind === kind && x.week === week); return f && PREPS.files[f.id]; };
+const prepNew = () => PREPS.seen !== monday() && PREPS.list.some((f) => f.week === monday());
+function savePreps() {
+  // If the phone is short of space, keep only the newest week.
+  if (store.set('preps', PREPS)) return;
+  const w = prepWeeks().pop(); PREPS.list = PREPS.list.filter((f) => f.week === w);
+  Object.keys(PREPS.files).forEach((id) => { if (!PREPS.list.some((f) => f.id === id)) delete PREPS.files[id]; });
+  store.set('preps', PREPS);
+}
+async function loadPrep(force) {
+  if (!online() || prepBusy || (!force && Date.now() - PREPS.at < 18e5 && PREPS.list.some((f) => f.week === monday()))) return;
+  prepBusy = true; prepErr = '';
+  try {
+    const r = await call('prep', { have: Object.keys(PREPS.files) }, 90000), files = {};
+    (r.files || []).forEach((f) => { if (f.data && Array.isArray(f.data.items)) PREPS.files[f.id] = f.data; });
+    PREPS.list = (r.list || []).filter((f) => PREPS.files[f.id]);
+    PREPS.list.forEach((f) => { files[f.id] = PREPS.files[f.id]; });
+    PREPS.files = files; PREPS.at = Date.now(); savePreps();
+  } catch (e) { prepErr = e.message; }
+  prepBusy = false;
+  if (['week', 'prep'].includes(view.name)) refresh();
+}
+const range = (w) => { const a = day(w), b = day(w), f = (d, o) => d.toLocaleDateString('en-US', o); b.setDate(b.getDate() + 6); return f(a, { month: 'short', day: 'numeric' }) + ' – ' + (a.getMonth() === b.getMonth() ? b.getDate() : f(b, { month: 'short', day: 'numeric' })); };
+const strip = (t) => String(t || '').replace(/\[([^\[\]]+)\]\([^)]*\)/g, '$1').replace(/\*/g, '');
+function prepAt(v) {
+  const kind = PK[v.id] ? v.id : PK[CFG.prepKind] ? CFG.prepKind : 'midweek', ws = prepWeeks(), week = ws.includes(v.n) ? v.n : ws.includes(monday()) ? monday() : ws[ws.length - 1] || monday();
+  return { kind, week, ws, f: prepFile(kind, week) };
+}
+screens.prep = (v) => {
+  const p = prepAt(v), i = p.ws.indexOf(p.week), f = p.f, wk = daysTo(p.week);
+  if (CFG.prepKind !== p.kind) { CFG.prepKind = p.kind; saveCfg(); }
+  if (PREPS.seen !== monday() && PREPS.list.some((x) => x.week === monday())) { PREPS.seen = monday(); savePreps(); }
+  let h = `<header class="head"><div><h1>Weekly prep</h1>${CODE ? `<button class="lnk s" data-act="loadprep" ${prepBusy ? 'disabled' : ''}>${prepBusy ? 'Checking…' : 'Check for new'}</button>` : ''}</div></header><div class="body"><div class="in">
+  <div class="seg" role="group" aria-label="Kind of prep">${Object.keys(PK).map((k) => `<button data-go="prep/${k}/${p.week}" aria-pressed="${k === p.kind}">${PK[k]}</button>`).join('')}</div>`;
+  if (p.ws.length) h += `<div class="wk"><button class="ib" data-go="prep/${p.kind}/${p.ws[i - 1] || p.week}" ${i > 0 ? '' : 'disabled'} aria-label="Earlier week">${ic('back')}</button><span><b>${range(p.week)}</b><span class="s mute">${wk <= 0 && wk > -7 ? 'This week' : wk <= -7 && wk > -14 ? 'Last week' : wk > 0 ? 'Coming up' : day(p.week).getFullYear()}</span></span><button class="ib" data-go="prep/${p.kind}/${p.ws[i + 1] || p.week}" ${i < p.ws.length - 1 ? '' : 'disabled'} aria-label="Later week">${ic('next')}</button></div>`;
+  if (!CODE) return h + '<div class="note"><span><b>Connect the app</b> to see the midweek, Bantayan and 5-minute talks made every Monday.</span><button class="btn main" data-act="connect">Enter app code</button></div></div></div>' + nav('prep');
+  if (prepErr) h += `<p class="s mute" style="padding:0 4px">${esc(prepErr)}${PREPS.list.length ? ' Showing the copy on this phone.' : ''}</p>`;
+  if (!f) return h + `<div class="empty">${prepBusy ? '<h2>Getting your prep…</h2><p>The first time takes a few seconds.</p>' : `<h2>Nothing for this week yet</h2><p>${{ midweek: 'The midweek meeting parts are', bantayan: 'The Bantayan study answers are', talks: 'The 5-minute talks are' }[p.kind]} made on Monday morning.</p>`}</div></div></div>` + nav('prep');
+  h += `<div class="card pad" style="display:flex;flex-direction:column;gap:6px"><div class="md">${P.mdHtml(f.lead || f.title || '')}</div>${(f.links || []).filter((l) => /^https:\/\//.test(l.u)).map((l) => `<a class="s" style="overflow-wrap:anywhere" href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t)}</a>`).join('')}</div>`;
+  let sub = '', open = false;
+  const body = f.items.map((x) => x.title + ' ' + x.md).join(' ');
+  f.items.forEach((it, k) => {
+    const s = String(it.sub || '').trim();
+    if (s && s !== sub) { h += (open ? '</div>' : '') + `<div class="group"><h2 class="subh">${esc(P.headCase(s, body))}</h2></div>`; open = false; sub = s; }
+    if (!open) { h += '<div class="card rowline">'; open = true; }
+    const has = talk('pr-' + f.kind + '-' + f.week + '-' + it.id), par = p.kind === 'bantayan' && String(it.title).match(/^Par\.\s*([\d, –-]+?)\s*[—–-]\s+(.+)$/), min = p.kind === 'midweek' && String(it.title).match(/\((\d+)\s*min/), num = par ? par[1].replace(/\s/g, '') : min ? min[1] : p.kind === 'talks' ? '5' : '';
+    const extra = p.kind === 'talks' ? (it.tags || []).join(', ') + (it.fit ? '. ' + it.fit : '') : has ? 'In your talks' : '';
+    h += `<button class="part" data-go="read/${p.kind}/${p.week}/${k}"><span class="m">${num ? `<b ${num.length > 2 ? 'style="font-size:17px"' : ''}>${esc(num)}</b>${par ? 'par.' : 'min'}` : `<span style="color:var(--wine)">${ic(it.id === 'sched' ? 'cal' : it.id === 'review' || it.id === 'recap' ? 'check' : 'book')}</span>`}</span><span class="t"><b>${esc(strip(par ? par[2] : it.title).replace(/^\d+\.\s+/, '').replace(/\s*\(\d+\s*min\.?\)\s*$/, ''))}</b>${extra ? `<span class="${has ? 'blue' : 'mute'}">${esc(extra)}${has && p.kind === 'talks' ? '. In your talks' : ''}</span>` : ''}</span>${ic('next')}</button>`;
+  });
+  h += open ? '</div>' : '';
+  if (p.kind !== 'bantayan' && p.week === monday()) h += `<button class="btn white" data-act="prep">Choose parts to rehearse</button>`;
+  if (f.notes) h += `<details class="card pad"><summary class="b">What could not be checked</summary><p class="s" style="margin-top:10px">${esc(f.notes)}</p></details>`;
+  return h + '</div></div>' + nav('prep');
+};
+after.prep = () => { if (!prepBusy) loadPrep(); };
+screens.read = (v) => {
+  const f = prepFile(v.id, v.n), k = +v.k, it = f && f.items[k];
+  if (!it) return back('Not found', 'prep') + '<div class="body"><div class="in"><p>This part is no longer on this phone.</p></div></div>';
+  const id = 'pr-' + f.kind + '-' + f.week + '-' + it.id, can = v.id !== 'bantayan' && it.id !== 'sched' && !/walang ihahanda/i.test(it.md.slice(0, 120)), par = v.id === 'bantayan' && String(it.title).match(/^(Par\.\s*[\d, –-]+?)\s*[—–-]\s+(.+)$/);
+  return back(par ? par[1].trim() : { midweek: 'Midweek', bantayan: 'Bantayan', talks: '5-minute talk' }[v.id], `prep/${v.id}/${v.n}`, `<button class="ib" data-act="rsize" data-d="-1" aria-label="Smaller text" style="font-weight:700">A</button><button class="ib" data-act="rsize" data-d="1" aria-label="Bigger text" style="font-weight:700;font-size:25px">A</button>`) + `<div class="body" id="rb"><div class="in"><div class="md read" id="md" style="font-size:${CFG.rsize || 18}px"><h2 class="ttl">${esc(strip(par ? par[2] : it.title))}</h2>${it.sub || (it.tags || []).length ? `<p class="s mute">${esc([it.sub ? P.headCase(it.sub, f.items.map((x) => x.title + ' ' + x.md).join(' ')) : '', (it.tags || []).join(', '), it.fit || ''].filter(Boolean).join('. '))}</p>` : ''}${P.mdHtml(it.md)}</div>
+  ${can ? talk(id) ? `<button class="btn" data-go="talk/${esc(id)}">Open in your talks</button>` : `<button class="btn" data-act="addone" data-id="${esc(id.slice(3))}">Add to my talks, with timer</button>` : ''}</div></div>
+  <div class="foot"><div class="two"><button class="btn" data-act="turn" data-d="-1" ${k > 0 ? '' : 'disabled'}>${ic('back')}Previous</button><button class="btn main" data-act="turn" data-d="1" ${k < f.items.length - 1 ? '' : 'disabled'}>Next${ic('next')}</button></div></div>`;
+};
+function addPart(id) {
+  for (const f of P.prepList(PREPS.list.map((x) => PREPS.files[x.id]))) for (const i of f.items) if (i.id === id) {
+    let d = dayIn(f.week, f.kind === 'talks' ? 6 : +CFG.midday); if (d < today()) d = today();
+    putTalk(Object.assign({ id: 'pr-' + id, created: Date.now(), src: 'prep', date: d }, JSON.parse(JSON.stringify(i.talk))), true); return true;
+  }
+  return false;
+}
+
 // ---------- Settings ----------
 screens.settings = () => back('Settings', 'week') + `<div class="body"><div class="in">
 <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2>Connection</h2><p class="mute">${!CODE ? 'Not connected. Talks stay on this device only.' : trouble ? esc(trouble) : Q.length ? 'Waiting to send ' + Q.length + (Q.length === 1 ? ' change.' : ' changes.') : 'Connected. Your talks are saved in your Google Drive.'}</p>
@@ -487,7 +565,9 @@ let prep = null;
 function dayIn(week, dow) { const d = day(week); d.setDate(d.getDate() + (dow + 6) % 7); return iso(d); }
 async function prepSheet() {
   openSheet('<h2>This week\'s prep</h2><p class="mute">Getting the parts made on Monday…</p><button class="btn" data-act="closesheet">Cancel</button>');
-  try { prep = P.prepList((await call('prep', {})).files); } catch (e) { if (!sheet.hidden) openSheet(`<h2>This week's prep</h2><p class="err">${esc(e.message)}</p><button class="btn" data-act="closesheet">Close</button>`); return; }
+  const here = () => PREPS.list.filter((f) => f.week === monday() && f.kind !== 'bantayan').sort((a, b) => a.kind.localeCompare(b.kind)).map((f) => PREPS.files[f.id]);
+  if (!here().length) { await loadPrep(true); if (prepErr && !here().length) { if (!sheet.hidden) openSheet(`<h2>This week's prep</h2><p class="err">${esc(prepErr)}</p><button class="btn" data-act="closesheet">Close</button>`); return; } }
+  prep = P.prepList(here());
   if (sheet.hidden) return;
   if (!prep.some((f) => f.items.length)) { openSheet('<h2>Nothing yet for this week</h2><p class="mute">The parts show here after the Monday prep has run.</p><button class="btn" data-act="closesheet">Close</button>'); return; }
   openSheet(`<h2>Which parts are yours?</h2>${prep.map((f) => `<div class="group"><h2 style="font-size:18px;font-weight:700">${f.kind === 'talks' ? '5-minute talks' : 'Midweek meeting'}</h2><span class="s mute" style="text-align:right">${esc(f.label.split(' · ')[0])}</span></div><div class="card rowline">${f.items.map((i) => { const has = talk('pr-' + i.id); return `<label class="opt" for="p-${esc(i.id)}"><input type="checkbox" id="p-${esc(i.id)}" class="pk" value="${esc(i.id)}" ${has ? 'checked disabled' : ''}><span style="flex:1;min-width:0"><b>${esc(i.talk.title)}</b><span class="s mute">${i.talk.limit} min${f.kind === 'talks' && i.tag ? ', ' + esc(i.tag) : ''}${has ? '. Already added' : ''}</span></span></label>`; }).join('')}</div>`).join('')}<button class="btn main" data-act="addprep" style="position:sticky;bottom:0">Add the ticked parts</button><button class="btn" data-act="closesheet">Cancel</button>`);
@@ -499,6 +579,10 @@ const acts = {
     openSheet(`<h2>Add the icon</h2><div class="card pad"><b>iPhone or iPad (Safari)</b><ol style="margin:8px 0 0;padding-left:22px"><li>Tap the Share button, the square with an arrow pointing up.</li><li>Tap Add to Home Screen. If you don't see it, scroll down or tap More.</li><li>Keep Open as Web App on, then tap Add.</li></ol></div><div class="card pad"><b>Android (Chrome)</b><ol style="margin:8px 0 0;padding-left:22px"><li>Tap the three dots at the top right.</li><li>Tap Add to Home screen, then Install.</li></ol></div><p class="mute s">Open the app from the new icon, then enter your app code there.</p><button class="btn main" data-act="closesheet">Got it</button>`);
   },
   prep: () => prepSheet(),
+  async loadprep(b) { b.disabled = true; b.textContent = 'Checking…'; await loadPrep(true); draw(); toast(prepErr || (PREPS.list.some((f) => f.week === monday()) ? 'This is the newest prep.' : 'Nothing new for this week yet.')); },
+  turn(b) { go(`read/${view.id}/${view.n}/${+view.k + +b.dataset.d}`, true); },
+  rsize(b) { CFG.rsize = Math.min(30, Math.max(15, (CFG.rsize || 18) + +b.dataset.d * 1.5)); saveCfg(); $('#md').style.fontSize = CFG.rsize + 'px'; },
+  addone(b) { if (addPart(b.dataset.id)) { keepScroll(); toast('Added to This week.', 'Open', () => go('talk/pr-' + b.dataset.id)); } },
   addprep() {
     const ids = [...document.querySelectorAll('.pk:checked:not(:disabled)')].map((x) => x.value); if (!ids.length) { toast('Tick at least one part.'); return; }
     let k = 0;
@@ -604,6 +688,6 @@ if (live && live.on && Date.now() - live.last > 9e5) { live.on = false; saveLive
 // Opened again in the middle of a talk: go straight back to it, with the clock still running.
 if (live && live.on) history.replaceState(null, '', '#script/' + live.id);
 route(); sync();
-if ('serviceWorker' in navigator && location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { const sw = navigator.serviceWorker, had = sw && sw.controller; if (sw) { sw.register('sw.js').catch(() => { }); sw.addEventListener('controllerchange', () => { if (had && ['week', 'library', 'runs', 'settings', 'talk'].includes(view.name)) toast('A new version is ready.', 'Reload', () => location.reload()); }); } }
+if ('serviceWorker' in navigator && location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { const sw = navigator.serviceWorker, had = sw && sw.controller; if (sw) { sw.register('sw.js').catch(() => { }); sw.addEventListener('controllerchange', () => { if (had && ['week', 'prep', 'read', 'library', 'runs', 'settings', 'talk'].includes(view.name)) toast('A new version is ready.', 'Reload', () => location.reload()); }); } }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
 })();
