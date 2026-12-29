@@ -253,7 +253,7 @@ function prep_() {
     if (!fs.hasNext()) return { files: [] };
     id = fs.next().getId(); p.setProperty('PREP_ID', id);
   }
-  var from = Utilities.formatDate(new Date(Date.now() - 8 * 864e5), 'Asia/Manila', 'yyyy-MM-dd'), seen = {}, out = [];
+  var from = Utilities.formatDate(new Date(Date.now() - 6 * 864e5), 'Asia/Manila', 'yyyy-MM-dd'), seen = {}, out = [];
   var r = Drive.Files.list({ q: "'" + id + "' in parents and trashed=false and mimeType='application/json'", orderBy: 'createdTime desc', pageSize: 40, fields: 'files(id,name)' });
   (r.files || []).forEach(function (f) {
     var m = f.name.match(/^(midweek|talks)-(\d{4}-\d\d-\d\d)\.json$/);
