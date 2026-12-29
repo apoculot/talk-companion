@@ -250,7 +250,7 @@ function outlineRows(q) {
 async function readAll(btn) {
   const f = form, say = (t) => { const e = $('#add-err'); if (e) { e.textContent = t; e.hidden = !t; } };
   say('');
-  const limit = Math.round(+f.limit);
+  let limit = Math.round(+f.limit);
   if (!(limit >= 1 && limit <= 120)) return say('Enter the minutes, from 1 to 120.');
   if (!f.date) return say('Choose the date.');
   if (!file && !formScript(f) && !f.title.trim()) return say('Add the outline, a script or a title.');
@@ -268,6 +268,7 @@ async function readAll(btn) {
       if (many.length) { const i = await chooseOutline(many, script, f.title); if (i === null) { btn.disabled = false; btn.textContent = label; return; } text = many[i].text; pdf = { pdfName: file.name, outlineNo: many[i].n || 0 }; }
       else { pdf = { pdfName: file.name, pdfId: r.pdfId || '' }; if (!r.pdfId && file.size < 15 * 1024 * 1024) keep = file; }
       out = P.parseOutline(text, limit);
+      if (out.said && limit === 30) limit = out.said;
     }
     if (out && script.trim()) { const s = P.splitScript(script, out.sections); out.sections.forEach((x, i) => { x.script = s.parts[i]; }); split = s.how; }
     else if (!out && script.trim()) { out = P.sectionsFromScript(script, limit); out.how = 'script'; }

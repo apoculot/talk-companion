@@ -25,15 +25,23 @@ async function pdfText(buf, tell) {
     const page = await doc.getPage(n), items = (await page.getTextContent()).items, lines = [];
     let cur = null;
     for (const it of items) {
-      if (!it.str) continue;
+      if (!it.str || (!it.str.trim() && !cur)) continue;
       const x = it.transform[4], y = it.transform[5], h = Math.abs(it.transform[3]) || it.height || 10;
-      if (!cur || Math.abs(y - cur.y) > Math.max(cur.h, h) * 0.5) { cur = { y, h, x, end: x, t: '' }; lines.push(cur); }
+      if (!cur || Math.abs(y - cur.y) > Math.max(cur.h, h) * 0.5) { if (!it.str.trim()) continue; cur = { y, h, x, end: x, t: '' }; lines.push(cur); }
       if (cur.t && x - cur.end > h * 0.18 && !/\s$/.test(cur.t) && !/^\s/.test(it.str)) cur.t += ' ';
-      cur.t += it.str; cur.end = x + it.width; if (it.str.trim()) cur.h = Math.max(cur.h, h);
+      cur.t += it.str; if (it.str.trim()) { cur.end = x + it.width; cur.h = Math.max(cur.h, h); }
     }
     const real = lines.filter((l) => l.t.trim());
     const gaps = real.slice(1).map((l, i) => real[i].y - l.y).filter((g) => g > 0).sort((a, b) => a - b), usual = gaps[Math.floor(gaps.length * 0.3)] || 14;
-    real.forEach((l, i) => { if (i) { const g = real[i - 1].y - l.y; if (g > usual * 1.45 || g < -20) out.push(''); } out.push(l.t.trim()); });
+    const right = Math.max(...real.map((l) => l.end)), page1 = out.length;
+    let start = 0, last = null;
+    for (const l of real) {
+      const t = l.t.trim(), g = last ? last.y - l.y : 0, wide = last && (g > usual * 1.45 || g < -20), first = (l.end - l.x) * t.split(/\s/)[0].length / t.length;
+      // A line set in a little from where its point starts, under a line with no room left, is the rest of that point.
+      if (last && !wide && l.x - start > 3 && l.x - start < 11 && last.end + first > right - 14 && out.length > page1) out[out.length - 1] += (/\S-$/.test(out[out.length - 1]) ? '' : ' ') + t;
+      else { if (wide) out.push(''); out.push(t); start = l.x; }
+      last = l;
+    }
     out.push('\f');
     page.cleanup();
   }
@@ -77,11 +85,14 @@ async function docxText(buf) {
     const plain = bits.map((x) => x.t).join('');
     if (!plain.trim()) { out.push(''); continue; }
     if (/^(title|pamagat)$/i.test(style)) out.push('# ' + plain.trim());
+    else if (/^(heading|ulo)\s?1$/i.test(style)) out.push('#1 ' + plain.trim());
     else if (/^(heading|ulo)\s?\d/i.test(style)) out.push('## ' + plain.trim());
     else out.push((kid(pr, 'numPr') ? '- ' : '') + bits.map((x) => (x.b && x.t.trim() && !/[\n*]/.test(x.t) ? x.t.replace(/^(\s*)([\s\S]*?)(\s*)$/, '$1**$2**$3') : x.t)).join(''));
     out.push('');
   }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n');
+  // One top heading before everything else is the theme.
+  const one = out.map((l, i) => (/^#1 /.test(l) ? i : -1)).filter((i) => i >= 0), alone = one.length === 1 && !out.slice(0, one[0]).some((l) => l);
+  return out.map((l) => l.replace(/^#1 /, alone ? '# ' : '## ')).join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
 const kindOf = (f) => { const n = (f.name || '').toLowerCase(); return /\.pdf$/.test(n) || f.type === 'application/pdf' ? 'pdf' : /\.docx$/.test(n) ? 'docx' : /\.(txt|md|markdown|text)$/.test(n) || /^text\/(plain|markdown)/.test(f.type) ? 'text' : /\.(doc|pages|odt|rtf)$/.test(n) ? 'old' : 'other'; };
