@@ -4,7 +4,7 @@
  * Without the right code nothing is read, saved or shown.
  *
  * Run setup() once. It makes the data sheet, the Drive folders and the app code.
- * Run showCode() to see the app code again, or newCode() to replace it (every device must then be connected again).
+ * The app code is also in the App code tab of the data sheet. Run newCode() to replace it (every device must then be connected again).
  */
 var SHEET_NAME = 'Talk Companion Data';
 var ROOT_FOLDER = 'Talk Companion';
@@ -35,7 +35,13 @@ function setup() {
   showCode();
 }
 
-function showCode() { console.log('App code: ' + props_().getProperty('APP_CODE')); }
+// Writes the app code in its own tab of the data sheet, easy to copy on a phone.
+function showCode() {
+  var ss = SpreadsheetApp.openById(props_().getProperty('SS_ID')), sh = ss.getSheetByName('App code') || ss.insertSheet('App code');
+  sh.getRange('A1:A3').setNumberFormat('@').setValues([['Your app code. Enter it once on each device. Do not share it.'], [props_().getProperty('APP_CODE')], ['Lost a phone? Run newCode in the Talk Companion script.']]);
+  sh.getRange('A2').setFontSize(18).setFontWeight('bold'); sh.setColumnWidth(1, 420);
+  console.log('The app code is in the App code tab of ' + ss.getName() + ': ' + ss.getUrl());
+}
 function newCode() { props_().setProperty('APP_CODE', makeCode_()); showCode(); }
 
 // 20 characters from 31, about 99 bits, with no look-alike letters.
@@ -258,6 +264,16 @@ function prep_() {
 }
 
 // ---------- Run in the editor after changes ----------
+// Shows what Drive reads from an outline laid out like a real one, and which weekly prep files are found.
+function testReading() {
+  var html = '<h2 style="text-align:center">MAGTIWALA KAY JEHOVA SA PANAHON NG PAGSUBOK</h2><p><i>Tandaan sa tagapagsalita: Halimbawang balangkas ito.</i></p>' +
+    '<p><b>MAY MGA PAGSUBOK ANG LAHAT (3 min.)</b></p><p style="margin-left:20px">Lahat ay napapaharap sa problema</p><p style="margin-left:20px">Halimbawa: pagkawala ng trabaho, pagkakasakit</p>' +
+    '<p><b>BAKIT NATIN MAPAGKAKATIWALAAN SI JEHOVA KAHIT MATINDI ANG MGA PROBLEMANG NARARANASAN NATIN? (7 min.)</b></p><p style="margin-left:20px">Nangako siyang tutulong sa atin [Basahin ang Isaias 41:10]</p>' +
+    '<p><b>KUNG PAANO NATIN ITO IPAPAKITA (8 min.)</b></p><p style="margin-left:20px">Huwag umasa sa sariling unawa [Basahin ang Kawikaan 3:5, 6]</p><p style="margin-left:20px">Ihagis ang pasanin sa kaniya (Aw 55:22; 1Pe 5:6, 7)</p>' +
+    '<p><b>PATULOY NA MAGTIWALA SA DIYOS (4 min.)</b></p><p style="margin-left:20px">Repasuhin ang mga punto</p><p>No. 99-TG 1/27</p>';
+  console.log('OUTLINE>>' + ocr_(HtmlService.createHtmlOutput(html).getAs('application/pdf')) + '<<');
+  console.log('PREP>>' + prep_().files.map(function (f) { return f.kind + ' ' + f.week + ': ' + f.items.length + ' parts'; }).join(', ') + '<<');
+}
 function selfTest() {
   var id = 'selftest-' + Date.now(), long = new Array(9001).join('Magandang umaga po. ');
   var t = { id: id, title: '=1+1', kind: 'other', date: '2027-01-01', updated: Date.now(), sections: [{ name: 'A', min: 1, script: long }] };
