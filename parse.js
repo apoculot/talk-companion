@@ -1,0 +1,348 @@
+// Reads talk outlines and scripts. Plain functions with no page access, so they can be tested on their own.
+(function (root) {
+'use strict';
+
+// ---------- Scripture references ----------
+const FULL = ['Genesis','Exodo','Levitico','Bilang','Deuteronomio','Josue','Hukom','Ruth','1 Samuel','2 Samuel','1 Hari','2 Hari','1 Cronica','2 Cronica','Ezra','Nehemias','Esther','Job','Awit ni Solomon','Awit','Kawikaan','Eclesiastes','Isaias','Jeremias','Panaghoy','Ezekiel','Daniel','Oseas','Joel','Amos','Obadias','Jonas','Mikas','Nahum','Habakuk','Zefanias','Hagai','Zacarias','Malakias','Mateo','Marcos','Lucas','Juan','Gawa','Roma','1 Corinto','2 Corinto','Galacia','Efeso','Filipos','Colosas','1 Tesalonica','2 Tesalonica','1 Timoteo','2 Timoteo','Tito','Filemon','Hebreo','Santiago','1 Pedro','2 Pedro','1 Juan','2 Juan','3 Juan','Judas','Apocalipsis',
+'Exodus','Leviticus','Numbers','Deuteronomy','Joshua','Judges','1 Kings','2 Kings','1 Chronicles','2 Chronicles','Nehemiah','Psalms','Psalm','Proverbs','Ecclesiastes','Song of Solomon','Isaiah','Jeremiah','Lamentations','Hosea','Obadiah','Jonah','Micah','Habakkuk','Zephaniah','Haggai','Zechariah','Malachi','Matthew','Mark','Luke','John','Acts','Romans','1 Corinthians','2 Corinthians','Galatians','Ephesians','Philippians','Colossians','1 Thessalonians','2 Thessalonians','1 Timothy','2 Timothy','Titus','Philemon','Hebrews','James','1 Peter','2 Peter','1 John','2 John','3 John','Jude','Revelation'];
+const SHORT = ['Gen','Ge','Exo','Exod','Ex','Lev','Le','Bil','Deut','Deu','Jos','Huk','Ru','1 Sam','2 Sam','1 Sa','2 Sa','1 Ha','2 Ha','1 Cro','2 Cro','1 Cr','2 Cr','Ezr','Neh','Ne','Es','Aw','Kaw','Ec','Ecl','Sol','Isa','Jer','Pan','Eze','Dan','Da','Os','Joe','Am','Ob','Jon','Mik','Na','Hab','Zef','Hag','Zac','Mal','Mat','Mar','Luc','Ju','Gaw','Ro','1 Cor','2 Cor','1 Co','2 Co','Gal','Ga','Efe','Fil','Col','1 Tes','2 Tes','1 Te','2 Te','1 Tim','2 Tim','1 Ti','2 Ti','Tit','Flm','Heb','San','1 Ped','2 Ped','1 Pe','2 Pe','1 Ju','2 Ju','3 Ju','Jud','Apo','Ps','Psa','Prov','Pr','Isa','Matt','Mt','Mr','Lu','Joh','Ac','Rom','Eph','Php','1 Th','2 Th','Jas','1 Jo','Re','Rev'];
+const BOOKS = FULL.concat(SHORT).sort((a, b) => b.length - a.length).map((b) => b.replace(/ /g, '\\s*')).join('|');
+const REF_SRC = '(^|[^\\p{L}\\d])((?:' + BOOKS + ')\\.?\\s*\\d{1,3}\\s*:\\s*\\d{1,3}(?:\\s*[-–]\\s*\\d{1,3}(?::\\d{1,3})?)?(?:\\s*,\\s*\\d{1,3}(?!\\d*\\s*:)(?:\\s*[-–]\\s*\\d{1,3})?)*)';
+function tidyRef(r) { return r.replace(/\s+/g, ' ').replace(/\s*:\s*/g, ':').replace(/\s*,\s*/g, ', ').replace(/\s*[-–]\s*/g, '-').replace(/^([123])(?=\p{L})/u, '$1 ').trim(); }
+function refsIn(text) {
+  const out = [], re = new RegExp(REF_SRC, 'giu');
+  let m;
+  while ((m = re.exec(text))) {
+    if (!/^[\d\p{Lu}]/u.test(m[2])) continue;
+    const r = tidyRef(m[2]);
+    if (!out.includes(r)) out.push(r);
+  }
+  return out;
+}
+
+// ---------- Small helpers ----------
+const clean = (t) => String(t || '').replace(/\r\n?/g, '\n').replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/[\u200b\ufeff]/g, '').replace(/\f/g, '\n\n').replace(/[ \t]+/g, ' ');
+const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const letters = (t) => t.replace(/[^\p{L}]/gu, '');
+const isCaps = (t) => { const l = letters(t); return l.length >= 3 && l === l.toUpperCase(); };
+const words = (t) => { const m = String(t || '').match(/[\p{L}\d]+(?:[-'’][\p{L}\d]+)*/gu); return m ? m.length : 0; };
+const NAMES = ['Jehova', 'Diyos', 'Jesus', 'Jesu-Kristo', 'Kristo', 'Bibliya', 'Kaharian', 'Salita', 'Satanas', 'Diyablo', 'Armagedon', 'Memoryal', 'Kristiyano', 'Israel', 'Paraiso', 'God', 'Christ', 'Bible', 'Kingdom', 'Jehovah', 'Abraham', 'Moises', 'David', 'Noe', 'Pablo', 'Pedro', 'Maria', 'Solomon', 'Daniel', 'Job'];
+function sentenceCase(t) {
+  if (!isCaps(t)) return t;
+  let s = t.toLowerCase().replace(/(^|[.?!:]\s+["“‘]?)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/^(["“‘(]?)(\p{L})/u, (m, a, b) => a + b.toUpperCase());
+  for (const n of NAMES) s = s.replace(new RegExp('(^|[^\\p{L}])' + n.toLowerCase() + '(?![\\p{L}])', 'gu'), (m, a) => a + n);
+  return s;
+}
+const PAREN_MIN = /[(\[]\s*(\d{1,3})\s*(?:min|minuto|minutos|minutes?|mins)\b\.?[^)\]]{0,12}[)\]]/i;
+const TAIL_MIN = /[-–—:,]\s*(\d{1,3})\s*(?:min|minuto|minutes?|mins)\b\.?\s*$/i;
+const minOf = (line) => { const m = line.match(PAREN_MIN) || (line.length < 110 && line.match(TAIL_MIN)); return m ? +m[1] : 0; };
+const dropMin = (line) => line.replace(PAREN_MIN, ' ').replace(TAIL_MIN, ' ').replace(/\s+/g, ' ').trim();
+const bareName = (line) => dropMin(line).replace(/^#{1,6}\s*/, '').replace(/^\*\*(.+?)\*\*:?$/, '$1').replace(/^(?:[IVX]{1,4}|[A-Z]|\d{1,2})[.)]\s+/, '').replace(/^[•●▪◦*–-]\s+/, '').replace(/[\s:–—-]+$/, '').trim();
+
+// Share out whole minutes so they add up to the limit, at least 1 each.
+function spread(limit, weights) {
+  const n = weights.length;
+  if (!n) return [];
+  if (limit <= n) return weights.map(() => 1);
+  const sum = weights.reduce((a, b) => a + Math.max(b, 0.01), 0);
+  const raw = weights.map((w) => Math.max(b01(w) / sum * limit, 1));
+  const out = raw.map(Math.floor);
+  let left = limit - out.reduce((a, b) => a + b, 0);
+  const order = raw.map((r, i) => [r - Math.floor(r), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; left > 0; k++, left--) out[order[k % n][1]]++;
+  while (left < 0) { const i = out.indexOf(Math.max(...out)); out[i]--; left++; }
+  return out;
+}
+function b01(w) { return Math.max(w, 0.01); }
+
+// ---------- Outline ----------
+const NOISE = /^(?:\d{1,3}|pahina \d+.*|page \d+.*|©.*|copyright.*|no\.?\s*\d+\s*[-–]\s*[a-z]{1,3}\b.*|\d+\/\d+)$/i;
+const NOTE = /^(?:tandaan|paalaala|tagubilin|note|para sa tagapagsalita|sa tagapagsalita|to the speaker|instructions?|balangkas|outline|pahayag pangmadla|public talk)\b/i;
+
+function points(lines) {
+  const out = [];
+  let open = false;
+  for (const l of lines) {
+    if (!l) { open = false; continue; }
+    const bullet = /^(?:[•●▪◦*–-]\s+|\d{1,2}[.)]\s+|[a-z][.)]\s+)/.test(l);
+    const t = l.replace(/^[•●▪◦*–-]\s+/, '');
+    const prev = out[out.length - 1];
+    if (prev !== undefined && !bullet && (/^[\p{Ll}(]/u.test(t) || (open && (/(?:,|;|[-–]|\b(?:ang|ng|sa|mga|si|ni|at|na|kay|the|of|and|to))$/i.test(prev) || (prev.match(/[(\[]/g) || []).length > (prev.match(/[)\]]/g) || []).length)))) out[out.length - 1] = prev + ' ' + t;
+    else out.push(t);
+    open = true;
+  }
+  return out;
+}
+function makeSection(name, min, lines) {
+  const pts = points(lines), all = name + '\n' + pts.join('\n'), reads = [];
+  for (const p of pts) if (/\b(?:basahin|read)\b/i.test(p)) {
+    const re = /\b(?:basahin|read)\b([^()\n]{0,160})/gi; let m;
+    while ((m = re.exec(p))) for (const r of refsIn(' ' + m[1])) if (!reads.includes(r)) reads.push(r);
+  }
+  return { name: sentenceCase(name) || 'Bahagi', min, points: pts, refs: refsIn(all), reads, script: '' };
+}
+
+function parseOutline(text, limit) {
+  let lines = clean(text).split('\n').map((l) => l.trim()).filter((l) => !NOISE.test(l));
+  let heads = [];
+  lines.forEach((l, i) => { const m = minOf(l); if (m) heads.push({ i, min: m }); });
+
+  // A first "(30 min.)" beside the theme is the length of the whole talk, not a section.
+  let total = 0;
+  if (heads.length > 2) {
+    const rest = heads.slice(1).reduce((a, h) => a + h.min, 0);
+    if (heads[0].min >= rest * 0.9 && heads[0].min >= 5) { total = heads[0].min; lines[heads[0].i] = dropMin(lines[heads[0].i]); heads.shift(); }
+  }
+  const first = lines.findIndex((l) => l);
+  let how = 'minutes', cuts = [];
+
+  if (heads.length >= 2 || (heads.length === 1 && lines.length > 3)) {
+    let lastEnd = -1;
+    for (const h of heads) {
+      let from = h.i, name = bareName(lines[h.i]);
+      // The heading may be wrapped over two or three lines, with the minutes on the last one.
+      for (let k = 0; k < 2; k++) {
+        const p = from - 1, prev = lines[p];
+        if (p <= lastEnd || p <= first || !prev || minOf(prev)) break;
+        if (name && !(isCaps(name) && isCaps(prev)) && !/^\p{Ll}/u.test(name)) break;
+        from = p; name = (bareName(prev) + ' ' + name).trim();
+      }
+      cuts.push({ from, to: h.i, name, min: h.min });
+      lastEnd = h.i;
+    }
+  } else {
+    how = 'headings';
+    const caps = [];
+    lines.forEach((l, i) => {
+      if (i === first) return;
+      if (/^#{1,3}\s/.test(l) || (isCaps(l) && words(l) >= 1 && l.length < 120 && !NOTE.test(l))) {
+        const last = caps[caps.length - 1];
+        if (last && last.to === i - 1 && isCaps(l) && isCaps(last.name)) { last.to = i; last.name += ' ' + bareName(l); }
+        else caps.push({ from: i, to: i, name: bareName(l), min: 0 });
+      }
+    });
+    // Caps lines sitting right under the first line belong to the theme.
+    while (caps.length && caps[0].from === first + 1 && isCaps(lines[first])) { lines[first] += ' ' + caps[0].name; for (let i = caps[0].from; i <= caps[0].to; i++) lines[i] = ''; caps.shift(); }
+    if (caps.length >= 2) cuts = caps; else how = 'none';
+  }
+
+  const headEnd = cuts.length ? cuts[0].from : (how === 'none' ? first + 1 : lines.length);
+  let title = '';
+  const notes = [];
+  for (let i = Math.max(first, 0); i < headEnd; i++) {
+    const l = lines[i];
+    if (!l) continue;
+    if (title) {
+      if (!notes.length && lines[i - 1] && ((isCaps(title) && isCaps(l)) || /^\p{Ll}/u.test(l)) && title.length < 140) title += ' ' + l;
+      else notes.push(l);
+      continue;
+    }
+    const t = l.replace(/^(?:ang\s+)?(?:tema|theme|pamagat|title)\s*[:–-]\s*/i, '');
+    if (t === l && NOTE.test(l)) { notes.push(l); continue; }
+    title = t;
+  }
+  title = sentenceCase(bareName(title)).replace(/^["“](.+)["”]$/, '$1');
+
+  let sections = cuts.map((c, k) => makeSection(c.name, c.min, lines.slice(c.to + 1, k + 1 < cuts.length ? cuts[k + 1].from : lines.length)));
+  const lim = total || (how === 'minutes' ? sections.reduce((a, s) => a + s.min, 0) : 0) || limit || 30;
+  if (how === 'headings') spread(limit || 30, sections.map((s) => 1 + s.points.length)).forEach((m, i) => { sections[i].min = m; });
+  if (how === 'none') sections = [makeSection('Pahayag', limit || 30, lines.slice(first + 1))];
+  return { title, notes: points(notes), sections, limit: lim, how };
+}
+
+// ---------- Script ----------
+const INTRO = /^(?:pambungad|panimula|introduksiyon|introduksyon|introduction|intro)\b/;
+const OUTRO = /^(?:konklusyon|konklusiyon|pagtatapos|conclusion|wakas)\b/;
+function alike(a, b) {
+  a = norm(a); b = norm(b);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (INTRO.test(a) && INTRO.test(b)) return 0.95;
+  if (OUTRO.test(a) && OUTRO.test(b)) return 0.95;
+  const x = new Set(a.split(' ')), y = new Set(b.split(' '));
+  let n = 0;
+  x.forEach((w) => { if (y.has(w)) n++; });
+  return 2 * n / (x.size + y.size);
+}
+const looksHead = (l) => !!l && (/^#{1,6}\s/.test(l) || minOf(l) > 0 || /^\*\*[^*]+\*\*:?$/.test(l) || (isCaps(l) && l.length < 120));
+const trimBlank = (t) => t.replace(/^\s*\n/, '').replace(/\n{3,}/g, '\n\n').trim();
+
+// Put a whole script into the sections of the outline. how: titles, headings or time.
+function splitScript(text, sections) {
+  const lines = clean(text).split('\n').map((l) => l.trim());
+  const n = sections.length;
+  if (!text.trim()) return { parts: sections.map(() => ''), how: 'empty' };
+  if (n < 2) return { parts: [trimBlank(lines.join('\n'))], how: 'titles' };
+
+  const at = Array(n).fill(-1);
+  let from = 0;
+  sections.forEach((s, k) => {
+    let best = -1, score = 0.6;
+    for (let i = from; i < lines.length; i++) {
+      const b = bareName(lines[i]);
+      if (!b || words(b) > Math.max(16, words(s.name) + 6)) continue;
+      let v = alike(b, s.name);
+      if (!looksHead(lines[i]) && /[.!]$/.test(lines[i])) v -= 0.3;
+      if (looksHead(lines[i])) v += 0.05;
+      if (v > score + 0.001) { score = v; best = i; if (v >= 0.95) break; }
+    }
+    if (best >= 0) { at[k] = best; from = best + 1; }
+  });
+  const pack = (marks) => marks.map((m, k) => {
+    const end = k + 1 < marks.length ? marks[k + 1] : lines.length;
+    let body = lines.slice(m + 1, end).join('\n');
+    if (k === 0 && m > 0) { const before = lines.slice(0, m).join('\n'); if (words(before) > 25) body = before + '\n\n' + body; }
+    return trimBlank(body);
+  });
+  if (at[0] < 0 && at.slice(1).every((x) => x >= 0)) {
+    // No heading for the introduction: it is everything before the second section.
+    const rest = pack(at.slice(1));
+    let lead = lines.slice(0, at[1]);
+    const f = lead.findIndex((l) => l);
+    if (f >= 0 && looksHead(lead[f])) lead = lead.slice(f + 1);
+    rest[0] = trimBlank(lines.slice(at[1] + 1, at[2] === undefined ? lines.length : at[2]).join('\n'));
+    return { parts: [trimBlank(lead.join('\n'))].concat(rest), how: 'titles' };
+  }
+  if (at.every((x) => x >= 0)) return { parts: pack(at), how: 'titles' };
+
+  const heads = lines.map((l, i) => (/^#{1,6}\s/.test(l) || minOf(l) ? i : -1)).filter((i) => i >= 0);
+  if (heads.length === n) return { parts: pack(heads), how: 'headings' };
+
+  // Last resort: cut between paragraphs where the planned time says each section should end.
+  const paras = lines.join('\n').split(/\n\s*\n|\n/).map((p) => p.trim()).filter(Boolean);
+  const total = paras.reduce((a, p) => a + words(p), 0) || 1, mins = sections.reduce((a, s) => a + s.min, 0) || 1;
+  const parts = sections.map(() => []);
+  let k = 0, used = 0, goal = sections[0].min / mins * total;
+  paras.forEach((p) => {
+    const w = words(p);
+    while (k < n - 1 && used + w / 2 > goal) { k++; goal += sections[k].min / mins * total; }
+    parts[k].push(p); used += w;
+  });
+  return { parts: parts.map((p) => p.join('\n\n')), how: 'time' };
+}
+
+// Make sections straight from a script that has its own headings.
+function sectionsFromScript(text, limit) {
+  const lines = clean(text).split('\n').map((l) => l.trim());
+  let heads = lines.map((l, i) => (/^#{1,6}\s/.test(l) || minOf(l) ? i : -1)).filter((i) => i >= 0);
+  let title = '';
+  if (heads.length && /^#\s/.test(lines[heads[0]]) && !minOf(lines[heads[0]]) && heads.slice(1).some((i) => /^##/.test(lines[i]) || minOf(lines[i]))) { title = bareName(lines[heads[0]]); lines[heads[0]] = ''; heads = heads.slice(1); }
+  if (heads.length < 2) {
+    const body = trimBlank(lines.filter((l, i) => !heads.includes(i)).join('\n'));
+    const s = makeSection(heads.length ? bareName(lines[heads[0]]) : 'Script', (heads.length && minOf(lines[heads[0]])) || limit || 10, []);
+    s.script = body; s.refs = refsIn(body);
+    return { title, sections: [s], limit: limit || s.min };
+  }
+  const lead = trimBlank(lines.slice(0, heads[0]).join('\n'));
+  const sections = heads.map((h, k) => {
+    const body = trimBlank(lines.slice(h + 1, k + 1 < heads.length ? heads[k + 1] : lines.length).join('\n'));
+    const s = makeSection(bareName(lines[h]), minOf(lines[h]), []);
+    s.script = k === 0 && words(lead) > 25 ? lead + '\n\n' + body : body;
+    s.refs = refsIn(s.script);
+    return s;
+  });
+  if (!title && lead && words(lead) <= 25) title = bareName(lead.split('\n')[0]);
+  if (sections.some((s) => !s.min)) spread(limit || 10, sections.map((s) => words(s.script) + 10)).forEach((m, i) => { sections[i].min = m; });
+  return { title, sections, limit: sections.reduce((a, s) => a + s.min, 0) };
+}
+
+// ---------- Script text to screen blocks ----------
+const PAUSE = /^[\[(*_\s]*(?:pause|paghinto|huminto|hinto|tumigil|sandaling paghinto)\b(?:\s*[:,–-]?\s*(\d{1,3})\s*(?:s|sec|segundo|seconds?)?)?[^\p{L}\d]*$/iu;
+const READ = /^(?:[\[(]\s*(?:basahin|read)\b\s*:?|[*_]{0,2}(?:basahin|read)\s*:)\s*(.+?)[\])*_.\s]*$/i;
+const ASK = /^[*_]{0,2}(?:tanong|side question|question|q)\s*\d{0,2}\s*[:.)][*_]{0,2}\s*(.+)$/i;
+const ANSWER = /^[*_]{0,2}(?:sagot|answer|a)\s*:[*_]{0,2}\s*(.+)$/i;
+function blocks(text) {
+  const out = [];
+  for (const raw of clean(text).split('\n')) {
+    const l = raw.trim();
+    if (!l || /^[-=_*]{3,}$/.test(l)) continue;
+    let m;
+    if ((m = l.match(PAUSE))) { out.push({ t: 'pause', secs: +m[1] || 3 }); continue; }
+    if (/^[*_]*\[[^\[\]]+\][*_.]*$/.test(l) && !READ.test(l)) { const c = l.replace(/^[*_]*\[|\][*_.]*$/g, ''); out.push({ t: 'pause', secs: cueSecs(c), text: c }); continue; }
+    if (l.length < 110 && (m = l.match(READ)) && refsIn(' ' + m[1]).length) { out.push({ t: 'read', text: m[1].replace(/^(?:po\s+)?(?:natin\s+)?(?:ang\s+)?/i, '').trim() }); continue; }
+    if ((m = l.match(ASK))) { out.push({ t: 'ask', text: m[1], answer: '' }); continue; }
+    if ((m = l.match(ANSWER)) && out.length && out[out.length - 1].t === 'ask') { out[out.length - 1].answer = m[1]; continue; }
+    if (/^#{1,6}\s/.test(l)) { out.push({ t: 'sub', text: bareName(l) }); continue; }
+    if ((m = l.match(/^[•●▪◦*-]\s+(.+)$/))) { out.push({ t: 'li', text: m[1] }); continue; }
+    out.push({ t: 'p', text: l });
+  }
+  return out;
+}
+// Splits a paragraph into pieces: **highlight** or ==highlight==, *italic*, and [stage cues].
+function marks(text) {
+  return text.split(/(\*\*[^*]+\*\*|==[^=]+==|\*[^*\s][^*]*\*|\[[^\[\]]{2,120}\])/).filter(Boolean).map((p) => (/^(\*\*|==)./.test(p) && p.length > 4 ? { hi: p.slice(2, -2) } : /^\[.+\]$/.test(p) ? { cue: p.slice(1, -1) } : /^\*.+\*$/.test(p) ? { it: p.slice(1, -1) } : { tx: p }));
+}
+// Waiting for people to open their Bibles takes longer than a short pause.
+function cueSecs(c) { return /buksan|buklat|makabuklat|bibliya|teksto/i.test(c) ? 15 : 3; }
+// Words that are spoken, and seconds taken by the cues inside a paragraph.
+function spoken(text) { let w = 0, x = 0; for (const m of marks(text)) { if (m.cue) x += cueSecs(m.cue); else w += words(m.hi || m.it || m.tx); } return { w, x }; }
+// Seconds a section should take at a given pace.
+function estimate(text, wpm, readSecs) {
+  let w = 0, extra = 0;
+  for (const b of blocks(text)) {
+    if (b.t === 'pause') extra += b.secs;
+    else if (b.t === 'read') extra += readSecs || 30;
+    else if (b.t === 'ask') { w += words(b.text); extra += 40; }
+    else if (b.t !== 'sub') { const s = spoken(b.text); w += s.w; extra += s.x; }
+  }
+  return { words: w, extra, secs: Math.round(w / (wpm || 110) * 60 + extra) };
+}
+
+// ---------- Parts that Claude leaves in the inbox folder ----------
+const KINDS = [['public', /public|pahayag pangmadla|pangmadla/i], ['kayamanan', /kayamanan|treasures/i], ['ministeryo', /ministeryo|ministry/i], ['pamumuhay', /pamumuhay|living|pag-aaral ng kongregasyon|bible study|recap/i]];
+function kindOf(t) { const k = KINDS.find((x) => x[1].test(t || '')); return k ? k[0] : 'other'; }
+function parseInbox(text, name) {
+  const chunks = clean(text).split(/^\s*={3,}.*$/m).map((c) => c.trim()).filter(Boolean);
+  return chunks.map((c) => {
+    const lines = c.split('\n'), head = {};
+    while (lines.length) {
+      const m = lines[0].match(/^\s*\**(title|pamagat|kind|uri|date|petsa|minutes|minuto|place|lugar)\**\s*:\**\s*(.*)$/i);
+      if (m) { head[{ pamagat: 'title', uri: 'kind', petsa: 'date', minuto: 'minutes', lugar: 'place' }[m[1].toLowerCase()] || m[1].toLowerCase()] = m[2].trim(); lines.shift(); } else if (!lines[0].trim()) lines.shift(); else break;
+    }
+    const limit = parseInt(head.minutes, 10) || 0;
+    const s = sectionsFromScript(lines.join('\n'), limit || 10);
+    return { title: head.title || s.title || name || 'Bahagi', kind: kindOf(head.kind || head.title || name), date: /^\d{4}-\d\d-\d\d$/.test(head.date || '') ? head.date : '', place: head.place || '', limit: limit || s.limit, sections: s.sections };
+  }).filter((t) => t.sections.some((s) => s.script));
+}
+
+// ---------- The weekly prep files made every Monday for the Ministry Tracker ----------
+const CLOCK = /\s*[(\[]\s*\d{1,2}:\d\d\s*[–-]\s*\d{1,2}:\d\d\s*[)\]]\s*/g;
+const APPROX = /\s*\((?:mga\s+)?\d[^)]*(?:segundo|minuto|min\.?|sec)[^)]*\)\s*$/i;
+function tidyMd(md) {
+  return clean(md).split('\n').map((l) => {
+    let t = l.replace(/\[([^\[\]]+)\]\((?:[^()\s]|\([^()]*\))+\)/g, '$1').trim();
+    if (/^\|[\s:|-]+\|$/.test(t)) return '';
+    if (/^\|.*\|$/.test(t)) t = t.slice(1, -1).split('|').map((c) => c.trim()).filter(Boolean).join(' – ');
+    t = t.replace(/^>\s?/, '').replace(/^\*(\[[^\[\]]+\])\*$/, '$1');
+    if (/^[-•]\s/.test(t) && /\?["”*]*(?:\s*\([^)]*\))*\s*$/.test(t)) t = 'Tanong: ' + t.replace(/^[-•]\s+/, '');
+    return t;
+  }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+function prepItem(it, kind) {
+  const all = (it.title || '') + ' ' + (it.sub || ''), m = all.match(/\(?\b(\d{1,2})\s*min\b/i), parts = Array.isArray(it.parts) ? it.parts.filter((p) => p && p.sec > 0) : [];
+  const secs = parts.reduce((a, p) => a + p.sec, 0);
+  const limit = secs ? Math.max(1, Math.round(secs / 60)) : m ? +m[1] : /recap/i.test(all) ? 3 : 5;
+  const title = String(it.title || 'Bahagi').replace(/^\d{1,2}\.\s+/, '').replace(/\s*\(\d+\s*min\.?\)\s*$/i, '').trim();
+  const lines = tidyMd(it.md || '').split('\n'), heads = lines.map((l, i) => (/^#{1,6}\s/.test(l) ? i : -1)).filter((i) => i >= 0);
+  const name = (i) => lines[i].replace(/^#{1,6}\s*/, '').replace(CLOCK, ' ').replace(APPROX, '').trim();
+  let end = lines.length, notes = [];
+  const ref = heads.find((i) => /^(?:mga\s+)?reperensiya/i.test(name(i)));
+  if (ref !== undefined) { notes = lines.slice(ref + 1).filter(Boolean).map((l) => l.replace(/^(?:[-•]|Tanong:)\s*/, '').replace(/\*/g, '')); end = ref; }
+  const hs = heads.filter((i) => i < end), body = (a, b) => trimBlank(lines.slice(a, b).join('\n'));
+  let sections;
+  if (parts.length > 1 && hs.length === parts.length) {
+    const lead = body(0, hs[0]); if (lead) notes.unshift(lead.replace(/\*/g, ''));
+    sections = hs.map((h, k) => ({ name: name(h), min: parts[k].sec / 60, script: body(h + 1, k + 1 < hs.length ? hs[k + 1] : end) }));
+  } else sections = [{ name: title, min: limit, script: lines.slice(0, end).map((l) => (/^#/.test(l) ? l.replace(CLOCK, ' ') : l)).join('\n').trim() }];
+  sections.forEach((s) => { s.points = []; s.refs = refsIn(s.script).slice(0, 12); s.reads = []; });
+  return { title, limit, sections, notes, kind: kind === 'talks' ? 'other' : kindOf((it.sub || '') + ' ' + title) };
+}
+function prepList(files) {
+  const out = [];
+  files.forEach((f) => { if (f && Array.isArray(f.items)) out.push({ kind: f.kind, week: f.week, label: f.label || f.week, items: f.items.filter((i) => i && i.md && i.id !== 'sched' && !/walang ihahanda/i.test(i.md.slice(0, 120))).map((i) => ({ id: f.kind + '-' + f.week + '-' + i.id, tag: (i.tags || []).join(', '), talk: prepItem(i, f.kind) })) }); });
+  return out;
+}
+
+const api = { prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
+if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Parse = api;
+})(this);
