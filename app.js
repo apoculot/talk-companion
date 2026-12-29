@@ -483,6 +483,14 @@ async function docSheet(q) {
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 let installEvent = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });
+// iPhone, full screen from the home screen: the page is told it is shorter than the screen by the height of the
+// top bar, which left an empty strip under the bottom bar. Use the real screen height when only that strip is missing.
+function fit() {
+  const tall = innerHeight >= innerWidth, a = Math.max(screen.width, screen.height), b = Math.min(screen.width, screen.height);
+  const gap = (tall ? a : b) - innerHeight, whole = Math.abs(innerWidth - (tall ? b : a)) < 2;
+  document.documentElement.style.setProperty('--h', navigator.standalone === true && whole && gap > 0 && gap <= 100 ? innerHeight + gap + 'px' : '100%');
+}
+fit(); addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 300));
 let prep = null;
 function dayIn(week, dow) { const d = day(week); d.setDate(d.getDate() + (dow + 6) % 7); return iso(d); }
 async function prepSheet() {
@@ -604,6 +612,6 @@ if (live && live.on && Date.now() - live.last > 9e5) { live.on = false; saveLive
 // Opened again in the middle of a talk: go straight back to it, with the clock still running.
 if (live && live.on) history.replaceState(null, '', '#script/' + live.id);
 route(); sync();
-if ('serviceWorker' in navigator && location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) navigator.serviceWorker && navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator && location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { const sw = navigator.serviceWorker, had = sw && sw.controller; if (sw) { sw.register('sw.js').catch(() => { }); sw.addEventListener('controllerchange', () => { if (had && ['week', 'library', 'runs', 'settings', 'talk'].includes(view.name)) toast('A new version is ready.', 'Reload', () => location.reload()); }); } }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
 })();
