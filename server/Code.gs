@@ -246,21 +246,30 @@ function inboxDone_(id) {
 }
 
 // ---------- Weekly prep: the files the Monday tasks save for the Ministry Tracker (read only) ----------
-function prep_() {
+// The app sends the ids it already keeps (have). It gets the list of the last five weeks, and only the files it is missing.
+function prep_(req) {
   var name = 'Ministry Tracker \u2013 Weekly prep', p = props_(), id = p.getProperty('PREP_ID');
   if (!id) {
     var fs = DriveApp.getFoldersByName(name);
-    if (!fs.hasNext()) return { files: [] };
+    if (!fs.hasNext()) return { list: [], files: [] };
     id = fs.next().getId(); p.setProperty('PREP_ID', id);
   }
-  var from = Utilities.formatDate(new Date(Date.now() - 6 * 864e5), 'Asia/Manila', 'yyyy-MM-dd'), seen = {}, out = [];
-  var r = Drive.Files.list({ q: "'" + id + "' in parents and trashed=false and mimeType='application/json'", orderBy: 'createdTime desc', pageSize: 40, fields: 'files(id,name)' });
+  var old = !req || !req.have, have = {}, seen = {}, list = [], out = [];   // versions before 1.3 send no list
+  if (!old) req.have.forEach(function (x) { have[x] = 1; });
+  var from = Utilities.formatDate(new Date(Date.now() - (old ? 6 : 34) * 864e5), 'Asia/Manila', 'yyyy-MM-dd');
+  var r = Drive.Files.list({ q: "'" + id + "' in parents and trashed=false and mimeType='application/json'", orderBy: 'createdTime desc', pageSize: 60, fields: 'files(id,name)' });
   (r.files || []).forEach(function (f) {
-    var m = f.name.match(/^(midweek|talks)-(\d{4}-\d\d-\d\d)\.json$/);
-    if (!m || m[2] < from || seen[f.name]) return;
-    try { out.push(JSON.parse(DriveApp.getFileById(f.id).getBlob().getDataAsString('UTF-8'))); seen[f.name] = 1; } catch (e) { console.warn('Prep file not read: ' + f.name); }
+    var m = f.name.match(/^(midweek|talks|bantayan)-(\d{4}-\d\d-\d\d)\.json$/);
+    if (!m || m[2] < from || seen[f.name] || (old && m[1] === 'bantayan')) return;
+    try {
+      if (!have[f.id]) {
+        var data = JSON.parse(DriveApp.getFileById(f.id).getBlob().getDataAsString('UTF-8'));
+        out.push(old ? data : { id: f.id, data: data });
+      }
+      seen[f.name] = 1; list.push({ id: f.id, kind: m[1], week: m[2] });
+    } catch (e) { console.warn('Prep file not read: ' + f.name); }
   });
-  return { files: out };
+  return { list: list, files: out };
 }
 
 // ---------- Run in the editor after changes ----------
@@ -272,7 +281,8 @@ function testReading() {
     '<p><b>KUNG PAANO NATIN ITO IPAPAKITA (8 min.)</b></p><p style="margin-left:20px">Huwag umasa sa sariling unawa [Basahin ang Kawikaan 3:5, 6]</p><p style="margin-left:20px">Ihagis ang pasanin sa kaniya (Aw 55:22; 1Pe 5:6, 7)</p>' +
     '<p><b>PATULOY NA MAGTIWALA SA DIYOS (4 min.)</b></p><p style="margin-left:20px">Repasuhin ang mga punto</p><p>No. 99-TG 1/27</p>';
   console.log('OUTLINE>>' + ocr_(HtmlService.createHtmlOutput(html).getAs('application/pdf')) + '<<');
-  console.log('PREP>>' + prep_().files.map(function (f) { return f.kind + ' ' + f.week + ': ' + f.items.length + ' parts'; }).join(', ') + '<<');
+  var all = prep_({ have: [] });
+  console.log('PREP>>' + all.files.map(function (f) { return f.data.kind + ' ' + f.data.week + ': ' + f.data.items.length + ' items'; }).join(', ') + '<< again: ' + prep_({ have: all.list.map(function (x) { return x.id; }) }).files.length + ' files, old way: ' + prep_().files.length);
 }
 function selfTest() {
   var id = 'selftest-' + Date.now(), long = new Array(9001).join('Magandang umaga po. ');
