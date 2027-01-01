@@ -48,7 +48,7 @@ function headCase(head, text) {
 }
 
 // ---------- Small helpers ----------
-const clean = (t) => String(t || '').replace(/\r\n?/g, '\n').replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/[\u200b\ufeff]/g, '').replace(/[\uf700-\uf8ff]/g, ' ').replace(/\((\d) (\d) ?(?=min)/gi, '($1$2 ').replace(/\f/g, '\n\n').replace(/[ \t]+/g, ' ');
+const clean = (t) => String(t || '').replace(/\r\n?/g, '\n').replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/[\u200b\ufeff]/g, '').replace(/[\uf700-\uf8ff]/g, ' ').replace(/\((\d) (\d) ?(?=min)/gi, '($1$2 ').replace(/\((\d{1,3})[ \t]*\n[ \t]*(?=min)/gi, '($1 ').replace(/\f/g, '\n\n').replace(/[ \t]+/g, ' ');
 const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const letters = (t) => t.replace(/[^\p{L}]/gu, '');
 const isCaps = (t) => { const l = letters(t); return l.length >= 3 && l === l.toUpperCase(); };
@@ -83,7 +83,7 @@ function spread(limit, weights) {
 function b01(w) { return Math.max(w, 0.01); }
 
 // ---------- Outline ----------
-const NOISE = /^(?:\d{1,3}|pahina \d+.*|page \d+.*|©.*|copyright.*|(?:s-34\S*\s+)?(?:no|blg|num)\.?\s*\d+\s*[-–]\s*[a-z]{1,3}\b.*|s-34\b.*|(?:no|blg|num)\.?\s*(?:\d+|xx)\s.*\s(?:pahina|page)\s+\d{1,2}|(?:sasaklawin|tatalakayin|to be covered)\b.*\bminut\w*|\d+\/\d+)$/i;
+const NOISE = /^(?:\d{1,3}|pahina \d+.*|page \d+.*|©.*|copyright.*|(?:s-34\S*\s+)?(?:no|blg|num)\.?\s*\d+\s*[-–]\s*[a-z]{1,3}\b.*|s-34\b.*|(?:no|blg|num)\.?\s*(?:\d+|xx)\s.*\s(?:pahina|page)\s+\d{1,2}|(?:sasaklawin|tatalakayin|to be covered)\b.*\bminut\w*|\d+\s*\/\s*\d+)$/i;
 const NOTE = /^(?:tandaan|paalaala|paalala|pansinin|tagubilin|note|para sa tagapagsalita|sa tagapagsalita|to the speaker|instructions?|balangkas|outline|pahayag pangmadla|public talk)\b/i;
 
 function points(lines) {
@@ -229,7 +229,7 @@ function rescue(t) {
 }
 // Puts the wrapped lines of a PDF script back into paragraphs.
 function unwrap(text) {
-  const lines = clean(text).split('\n').map((l) => l.trim()).filter((l) => !/^\d{1,3}$/.test(l) && !/^(?:page|pahina)\s+\d+/i.test(l));
+  const lines = clean(text).split('\n').map((l) => l.trim()).filter((l) => !/^\d{1,3}(?:\s*\/\s*\d{1,3})?$/.test(l) && !/^(?:page|pahina)\s+\d+/i.test(l));
   const lens = lines.filter((l) => l.length > 25).map((l) => l.length).sort((a, b) => a - b), full = lens[Math.floor(lens.length * 0.8)] || 80;
   const out = [];
   let gap = true, lastLen = 0;
@@ -261,11 +261,14 @@ function alike(a, b) {
 const looksHead = (l) => !!l && (/^#{1,6}\s/.test(l) || minOf(l) > 0 || /^\*\*[^*]+\*\*:?$/.test(l) || (isCaps(l) && l.length < 120));
 const trimBlank = (t) => t.replace(/^\s*\n/, '').replace(/\n{3,}/g, '\n\n').trim();
 
+const GUIDE = /^(?:#{1,6}\s+)?\**(?:bago|paano) gamitin ang (?:script|iskrip)/i;
 const HOWTO = /^#{1,6}\s+(?:paano gamitin|tagubilin|paalaala|paalala|(?:mga )?tala\b|notes?\b|how to use)/i;
 // What stands before the first section, without the theme, the line about the script, and any "how to use this script" list.
 function spokenLead(lines) {
   let skip = false;
   return lines.filter((l, i) => {
+    if (GUIDE.test(l)) skip = true;
+    if (GUIDE.test(l)) return false;
     if (/^#{1,6}\s/.test(l)) { skip = HOWTO.test(l); return !skip && !/^#\s/.test(l) && i > 0; }
     return !skip && !(l.length < 160 && /·|^(?:blg|no)\.?\s*\d+/i.test(l) && !/[.!?]$/.test(l));
   }).join('\n');
@@ -277,20 +280,24 @@ function splitScript(text, sections) {
   if (!text.trim()) return { parts: sections.map(() => ''), how: 'empty' };
   if (n < 2) return { parts: [trimBlank(lines.join('\n'))], how: 'titles' };
 
-  const at = Array(n).fill(-1);
-  let from = 0;
-  sections.forEach((s, k) => {
-    let best = -1, score = 0.6;
-    for (let i = from; i < lines.length; i++) {
-      const b = bareName(lines[i]);
-      if (!b || words(b) > Math.max(16, words(s.name) + 6)) continue;
-      let v = alike(b, s.name);
-      if (!looksHead(lines[i]) && /[.!]$/.test(lines[i])) v -= 0.3;
-      if (looksHead(lines[i])) v += 0.05;
-      if (v > score + 0.001) { score = v; best = i; if (v >= 0.95) break; }
-    }
-    if (best >= 0) { at[k] = best; from = best + 1; }
-  });
+  // Places of the section titles. A list of the sections at the top (a table of times) has the same titles, so the line
+  // with the right minutes counts more, and the last set of titles is used when it fits the planned times better.
+  const scoreOf = (i, x) => {
+    const b = bareName(lines[i]); if (!b || words(b) > Math.max(16, words(x.name) + 6)) return 0;
+    let v = alike(b, x.name);
+    if (!looksHead(lines[i]) && /[.!]$/.test(lines[i])) v -= 0.3;
+    if (looksHead(lines[i])) v += 0.05;
+    if (v > 0.6 && minOf(lines[i]) && minOf(lines[i]) === x.min) v += 0.3;
+    return v;
+  };
+  const S = sections.map((x) => lines.map((l, i) => scoreOf(i, x)));
+  let at = Array(n).fill(-1), from = 0;
+  sections.forEach((x, k) => { let best = -1, score = 0.6; for (let i = from; i < lines.length; i++) if (S[k][i] > score + 0.001) { score = S[k][i]; best = i; } if (best >= 0) { at[k] = best; from = best + 1; } });
+  const late = Array(n).fill(-1); let to = lines.length - 1;
+  for (let k = n - 1; k >= 0; k--) { let best = -1, score = 0.6; for (let i = to; i >= 0; i--) if (S[k][i] > score + 0.001) { score = S[k][i]; best = i; } if (best >= 0) { late[k] = best; to = best - 1; } }
+  const mint = sections.reduce((a, x) => a + x.min, 0) || 1;
+  const offset = (m) => { const w = m.map((p, k) => words(lines.slice(p + 1, k + 1 < n ? m[k + 1] : lines.length).join(' '))), t = w.reduce((a, x) => a + x, 0) || 1; return w.reduce((a, x, k) => a + Math.abs(x / t - sections[k].min / mint), 0); };
+  if (late.every((x) => x >= 0) && (at.some((x) => x < 0) || offset(late) < offset(at) - 0.2)) at = late;
   const pack = (marks) => marks.map((m, k) => {
     const end = k + 1 < marks.length ? marks[k + 1] : lines.length;
     let body = lines.slice(m + 1, end).join('\n');
@@ -327,8 +334,10 @@ function splitScript(text, sections) {
 // Make sections straight from a script that has its own headings.
 function sectionsFromScript(text, limit) {
   let skip = false;
-  const lines = clean(text).split('\n').map((l) => l.trim()).filter((l) => { if (/^#{1,6}\s/.test(l)) skip = HOWTO.test(l); return !skip; });
+  const lines = clean(text).split('\n').map((l) => l.trim()).filter((l) => { if (/^#{1,6}\s/.test(l) || (skip && minOf(l))) skip = HOWTO.test(l); if (GUIDE.test(l)) skip = true; return !skip; });
   let heads = lines.map((l, i) => (/^#{1,6}\s/.test(l) || (minOf(l) && !l.includes(' · ')) ? i : -1)).filter((i) => i >= 0);
+  // "(33 minuto)" above the sections is the length of the whole talk.
+  if (heads.length > 2 && minOf(lines[heads[0]]) && minOf(lines[heads[0]]) === heads.slice(1).reduce((a, i) => a + minOf(lines[i]), 0)) { lines[heads[0]] = ''; heads = heads.slice(1); }
   let title = '';
   if (heads.length && /^#\s/.test(lines[heads[0]]) && !minOf(lines[heads[0]]) && heads.slice(1).some((i) => /^##/.test(lines[i]) || minOf(lines[i]))) { title = bareName(lines[heads[0]]); lines[heads[0]] = ''; heads = heads.slice(1); }
   if (heads.length < 2) {
@@ -337,7 +346,7 @@ function sectionsFromScript(text, limit) {
     s.script = body; s.refs = refsIn(body);
     return { title, sections: [s], limit: limit || s.min };
   }
-  const lead = trimBlank(lines.slice(0, heads[0]).join('\n'));
+  const lead = trimBlank(spokenLead(lines.slice(0, heads[0])));
   const sections = heads.map((h, k) => {
     const body = trimBlank(lines.slice(h + 1, k + 1 < heads.length ? heads[k + 1] : lines.length).join('\n'));
     const s = makeSection(bareName(lines[h]), minOf(lines[h]), []);
@@ -452,7 +461,23 @@ function editBlock(script, b, text) {
 }
 function markBlock(script, b, spans, on) { return b.off === undefined ? null : swapLines(script, b, [b.raw.slice(0, b.off) + highlight(b.text, spans, on)].concat(b.more ? clean(script).split('\n').slice(b.i + 1, b.j + 1) : [])); }
 // Waiting for people to open their Bibles takes longer than a short pause.
-function cueSecs(c) { return /^oras\b/i.test(c) ? 0 : /buksan|buklat|makabuklat|bibliya|teksto/i.test(c) ? 15 : 3; }
+function cueSecs(c) {
+  let m;
+  if (/^(?:oras\b|\d{1,2}:\d{2}\s*[–—-])/i.test(c)) return 0;
+  if (/video|play/i.test(c) && (m = c.match(/\b(\d{1,2}):(\d{2})\b/))) return +m[1] * 60 + +m[2];
+  if ((m = c.match(/(\d{1,2})?\s*([¼½¾])?\s*(?:na\s+)?minut/i)) && (m[1] || m[2])) return Math.round(((+m[1] || 0) + ({ '¼': 0.25, '½': 0.5, '¾': 0.75 }[m[2]] || 0)) * 60);
+  return /buksan|buklat|makabuklat|bibliya|teksto/i.test(c) ? 15 : 3;
+}
+// An outline whose points hold as many words as a whole script is a script.
+const ptWords = (x) => (x.points || []).reduce((a, p) => a + words(p), 0);
+const isProse = (sections) => { const w = sections.reduce((a, x) => a + ptWords(x), 0), m = sections.reduce((a, x) => a + x.min, 0) || 1; return w >= 150 && w / m >= 35; };
+// True when the talk's text is under Outline and a good part of it is missing from the script.
+const textInOutline = (sections) => isProse(sections) && sections.some((x) => ptWords(x) >= 60 && words(x.script) < ptWords(x) * 0.6);
+// Copies the outline's text into the scripts. Highlights that were already in the script are kept.
+function outlineToScript(sections) {
+  const had = new Map(); sections.forEach((x) => blocks(x.script || '').forEach((b) => { if (/\*\*|==/.test(b.raw)) had.set(unmark(b.text || b.raw), b.raw); }));
+  return sections.map((x) => (x.points && x.points.length ? x.points.map((p) => had.get(unmark(p)) || p).join('\n\n') : x.script));
+}
 // Words that are spoken, and seconds taken by the cues inside a paragraph.
 function spoken(text) { let w = 0, x = 0; for (const m of marks(text)) { if (m.cue) x += cueSecs(m.cue); else w += words(m.hi || m.it || m.tx); } return { w, x }; }
 // Seconds a section should take at a given pace.
@@ -564,6 +589,6 @@ function mdHtml(md) {
 }
 
 const outlineNo = (t) => { const m = (clean(t).split('\n').map((l) => l.trim()).find(Boolean) || '').match(TOP); return m ? +m[1] : 0; };
-const api = { pieces, highlight, remark, unmark, editText, editBlock, markBlock, refFinder, outlineNo, outlineList, jammed, rescue, unwrap, alike, headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
+const api = { isProse, textInOutline, outlineToScript, pieces, highlight, remark, unmark, editText, editBlock, markBlock, refFinder, outlineNo, outlineList, jammed, rescue, unwrap, alike, headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Parse = api;
 })(this);

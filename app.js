@@ -199,6 +199,7 @@ screens.week = () => {
   if (CODE && prepNew()) h += `<div class="note"><span><b>This week's prep is ready.</b> ${esc(PREPS.list.filter((f) => f.week === monday()).map((f) => PK[f.kind]).join(', '))}.</span><button class="btn main" data-go="prep">Open</button></div>`;
   if (CODE && (up.length || late.length)) h += `<button class="btn white" data-act="prep">Pick from this week's prep</button>`;
   if (!up.length && !late.length) h += `<div class="empty">${PDF}<h2>No talks yet</h2><p>Add your outline and your script, or look around with a practice talk first.</p><button class="btn main" data-go="add">Add a talk</button>${CODE ? '<button class="btn white" data-act="prep">Pick from this week\'s prep</button>' : ''}<button class="lnk" data-act="sample">Try a practice talk</button></div>`;
+  h += `<button class="lnk q" data-go="settings" style="align-self:center">Version ${esc(window.TC_VERSION)}</button>`;
   return h + '</div></div>' + nav('week');
 };
 
@@ -280,7 +281,10 @@ async function readAll(btn) {
       out = P.parseOutline(text, limit);
       if (out.said && limit === 30) limit = out.said;
     }
-    if (out && script.trim()) { const s = P.splitScript(script, out.sections); out.sections.forEach((x, i) => { x.script = s.parts[i]; }); split = s.how; }
+    // The file given as the outline is the whole script: its text goes to both pages.
+    const prose = out && P.isProse(out.sections), own = () => { out.sections.forEach((x, i, all) => { if (!i) P.outlineToScript(all).forEach((y, j) => { all[j].script = y; }); }); split = 'titles'; };
+    if (prose && !script.trim()) own();
+    else if (out && script.trim()) { const s = P.splitScript(script, out.sections); out.sections.forEach((x, i) => { x.script = s.parts[i]; }); split = s.how; if (prose && P.textInOutline(out.sections)) own(); }
     else if (!out && script.trim()) { out = P.sectionsFromScript(script, limit); out.how = 'script'; }
     else if (!out) out = { title: '', sections: [{ name: f.title.trim() || 'Bahagi', min: limit, points: [], refs: [], reads: [], script: '' }], how: 'blank' };
     draft = Object.assign({ id: uid('t'), kind: f.kind, date: f.date, limit, title: f.title.trim() || out.title || KIND[f.kind], notes: out.notes || [], sections: out.sections, how: out.how, split, created: Date.now() }, pdf);
@@ -353,6 +357,7 @@ screens.talk = (v) => {
   return back(t.title, t.givenOn ? 'library' : 'week') + `<div class="body"><div class="in">
   <p class="mute" style="padding:0 4px;margin-top:-6px">${KIND[t.kind]}, ${t.limit} minutes. ${t.givenOn ? 'Given ' + esc(nice(t.givenOn, 1)) + (t.givenSecs ? ' in ' + mmss(t.givenSecs) : '') : esc(nice(t.date))}${t.place ? '. ' + esc(t.place) : ''}</p>
   ${P.jammed(t) ? `<div class="note warn"><span><b>This talk has the whole PDF in it.</b> An older version of the app read every outline as one talk. Choose the right one and your script goes under its sections.</span><button class="btn main" data-act="fixtalk">Fix this talk</button></div>` : ''}
+  ${!P.jammed(t) && P.textInOutline(t.sections) ? `<div class="note warn"><span><b>Part of your text is only under Outline.</b> The app put your file there and not all of it in the script.</span><button class="btn main" data-act="bothtext">Put the whole text in both</button></div>` : ''}
   <div class="two"><button class="btn ${has ? 'main' : ''}" data-go="script/${esc(t.id)}">${has ? 'Open script' : 'Open outline'}</button><button class="btn" data-act="rehearse" data-id="${esc(t.id)}">Rehearse</button></div>
   ${has && !n ? `<p class="s ${est > t.limit * 60 + 30 ? 'or b' : 'mute'}" style="padding:0 4px">The script should take about ${mmss(Math.round(est / 10) * 10)} at ${CFG.wpm} words a minute.</p>` : ''}
   <div class="card rowline">${t.sections.map((s, i) => { const e = P.estimate(s.script, CFG.wpm, CFG.readSecs); return `<button class="part" data-go="edit/${esc(t.id)}/${i}"><span class="m"><b class="num" ${ml(s.min).length > 3 ? 'style="font-size:18px"' : ""}>${ml(s.min)}</b>min</span><span class="t"><b>${esc(s.name)}</b><span class="mute">${e.words ? e.words + ' words' : s.points && s.points.length ? s.points.length + (s.points.length === 1 ? ' outline point' : ' outline points') + ', no script' : 'No script'}${s.refs && s.refs.length ? '. ' + esc(s.refs.slice(0, 2).join('; ')) : ''}</span></span>${ic('next')}</button>`; }).join('')}</div>
@@ -410,9 +415,9 @@ function leaveScript() {
   clearInterval(tick); tick = 0; wake(false);
   if (live) { stamp(); if (live.on) live.on = false; if (liveTotal() < 1) live = null; saveLive(); }
 }
-const blockHtml = (s) => {
+const blockHtml = (text) => {
   let n = 0;
-  return P.blocks(s.script).map((b, x) => {
+  return P.blocks(text).map((b, x) => {
     const at = `data-b="${x}"`;
     // data-o says where the words start in the paragraph, so a selection can be found again in the script.
     const rich = (t, on = 1) => P.pieces(t).map((m) => { const o = on ? ` data-o="${m.o}"` : ''; return m.k === 'hi' ? `<mark${m.m === '==' ? ' class="own"' : ''}${o}>${esc(m.s)}</mark>` : m.k === 'it' ? `<em${o}>${esc(m.s)}</em>` : m.k === 'cue' ? `<span class="cue">${esc(m.s)}</span>` : `<span${o}>${esc(m.s)}</span>`; }).join('');
@@ -428,25 +433,45 @@ const blockHtml = (s) => {
 // pen: the paragraphs can be tapped and changed; { was: the clock ran, b: paragraph being changed, v: its new words }.
 // sel: the words that are selected; { k: section, parts: [[paragraph, [[from, to], ...]], ...], clear }.
 let pen = null, sel = null, selTimer = 0;
+// The page that shows, Script or Outline, as lines of text. Outline points are written as a list.
+const onPts = () => { const s = secNow(); if (!s) return false; const a = !!(s.script || '').trim(), b = !!(s.points && s.points.length); return a && b ? showPts : !a && b; };
+const srcText = () => { const s = secNow(); return !s ? '' : onPts() ? s.points.map((p) => '- ' + p.replace(/\s*\n\s*/g, ' ')).join('\n') : s.script || ''; };
+const noBullet = (l) => l.trim().replace(/^[•●▪◦*-]\s+/, '');
+// The same paragraph on the other page gets the same change.
+function mirror(s, pts, before, after) {
+  const L = (x) => x.split('\n').map((l) => l.trim()).filter(Boolean), R = L(before), A = L(after), same = (x) => P.unmark(noBullet(x)).replace(/\s+/g, ' ').trim();
+  while (R.length && A.length && R[0] === A[0]) { R.shift(); A.shift(); }
+  while (R.length && A.length && R[R.length - 1] === A[A.length - 1]) { R.pop(); A.pop(); }
+  const pairs = R.length === A.length ? R.map((r, i) => [r, [A[i]]]) : R.length === 1 ? [[R[0], A]] : [];
+  let n = 0;
+  pairs.forEach(([r, to]) => {
+    const k = same(r), now = to.map(noBullet); if (!k || !s.points) return;
+    if (pts) { const all = (s.script || '').split('\n'), i = all.findIndex((l) => l.trim() && same(l) === k); if (i < 0) return; const pre = all[i].match(/^\s*[•●▪◦*-]\s+/); all.splice(i, 1, ...(now.length ? now.map((x) => (pre ? pre[0] : '') + x).join(pre ? '\n' : '\n\n').split('\n') : [])); s.script = all.join('\n').replace(/\n{3,}/g, '\n\n'); n++; }
+    else { const i = s.points.findIndex((p) => same(p) === k); if (i < 0) return; s.points.splice(i, 1, ...now); n++; }
+  });
+  return n;
+}
 const secNow = () => { const t = live && talk(live.id); return t && t.sections[live.sec]; };
 function setScript(text, label, quiet) {
-  const t = talk(live.id), k = live.sec, s = t && t.sections[k], old = s && s.script; if (!s || text === null || text === old) return false;
-  s.script = text; putTalk(t, true);
+  const t = talk(live.id), k = live.sec, s = t && t.sections[k], now = srcText(), pts = onPts(); if (!s || text === null || text === now) return false;
+  const old = { script: s.script, points: (s.points || []).slice() };
+  if (pts) s.points = text.split('\n').map(noBullet).filter(Boolean); else s.script = text;
+  const two = mirror(s, pts, now, text); putTalk(t, true);
   if (quiet) return true;
   redrawText();
-  if (label) toast(label, 'Undo', () => { const now = talk(t.id); if (!now || !now.sections[k]) return; now.sections[k].script = old; putTalk(now, true); if (view.name === 'script' && live && live.id === t.id && live.sec === k) redrawText(); });
+  if (label) toast(two ? 'Saved in Script and Outline.' : pts ? 'Saved in Outline.' : 'Saved in Script.', 'Undo', () => { const x = talk(t.id); if (!x || !x.sections[k]) return; Object.assign(x.sections[k], old); putTalk(x, true); if (view.name === 'script' && live && live.id === t.id && live.sec === k) redrawText(); });
   return true;
 }
 function redrawText() { if (!secNow()) return; const b = $('#sb'), y = b.scrollTop; section(talk(live.id), true); b.scrollTop = y; penBar(); }
 function penBar() {
   const c = $('#ctl'); if (!c) return;
   c.classList.toggle('pen', !!pen); $('#txt').classList.toggle('pen', !!pen); $('#pen').setAttribute('aria-pressed', !!pen);
-  if (pen && secNow()) { const s = secNow(), e = P.estimate(s.script, CFG.wpm, CFG.readSecs); $('#pinfo').innerHTML = `<b>${pen.was ? 'Clock paused. ' : ''}Tap a paragraph</b><span class="${e.secs - s.min * 60 > 20 ? 'or' : ''}">This section: about ${mmss(Math.round(e.secs / 5) * 5)} of ${ml(s.min)} min</span>`; }
+  if (pen && secNow()) { const s = secNow(), e = P.estimate(s.script, CFG.wpm, CFG.readSecs); $('#pinfo').innerHTML = `<b>${pen.was ? 'Clock paused. ' : ''}Tap a paragraph</b>${e.words ? `<span class="${e.secs - s.min * 60 > 20 ? 'or' : ''}">This section: about ${mmss(Math.round(e.secs / 5) * 5)} of ${ml(s.min)} min</span>` : ''}`; }
 }
 function penOn() { if (pen || !secNow()) return; stamp(); pen = { was: live.on, b: null }; live.on = false; saveLive(); hideSel(); penBar(); clock(); }
 function penOff() { penSave(); const was = pen && pen.was; pen = null; penBar(); if (was) { live.on = true; live.last = Date.now(); saveLive(); } clock(); }
 function penOpen(i) {
-  penSave(); if (!secNow()) return; const b = P.blocks(secNow().script)[i], el = $(`#txt [data-b="${i}"]`); if (!b || !el) return;
+  penSave(); if (!secNow()) return; const b = P.blocks(srcText())[i], el = $(`#txt [data-b="${i}"]`); if (!b || !el) return;
   pen.b = b; pen.v = P.editText(b);
   const d = document.createElement('div'); d.className = 'pe';
   d.innerHTML = `<div class="peb"><button class="btn" data-act="pencancel">Cancel</button><button class="btn main" data-act="pensave">Save</button></div><textarea id="pet" aria-label="Words of this paragraph" spellcheck="false">${esc(pen.v)}</textarea><p class="s mute">A new line starts a new paragraph. Empty it to take the paragraph out.</p>`;
@@ -454,9 +479,9 @@ function penOpen(i) {
 }
 function penSave(quiet) {
   if (!pen || !pen.b) return; const b = pen.b, v = pen.v; pen.b = null; if (!secNow()) return;
-  const x = P.editBlock(secNow().script, b, v);
+  const x = P.editBlock(srcText(), b, v);
   if (x === null) { if (!quiet) toast('The script changed in the meantime. Try again.'); }
-  else if (setScript(x, 'Saved to your script.', quiet)) return;
+  else if (setScript(x, true, quiet)) return;
   if (!quiet) redrawText();
 }
 // What is selected, as places in the script.
@@ -482,7 +507,7 @@ document.addEventListener('selectionchange', () => {
 document.addEventListener('mousedown', (e) => { if (e.target.closest('#selbar')) e.preventDefault(); });
 function markSel() {
   const x = sel; if (!x || x.k !== live.sec || !secNow()) return hideSel();
-  let text = secNow().script; const bs = P.blocks(text);
+  let text = srcText(); const bs = P.blocks(text);
   // Last paragraph first: the places of the ones before it stay right.
   x.parts.slice().sort((p, q) => q[0] - p[0]).forEach(([i, spans]) => { const y = bs[i] && P.markBlock(text, bs[i], spans, !x.clear); if (y) text = y; });
   const g = getSelection(); if (g) g.removeAllRanges();
@@ -497,7 +522,7 @@ screens.script = (v) => {
   return `<div class="rt" id="rt"><div class="r"><button class="ib" style="margin-left:-10px" data-act="leave" aria-label="Close script">${ic('back')}</button><span class="chipx num" id="chip"></span><div style="display:flex;margin-right:-8px"><button class="ib" data-act="size" data-d="-2" aria-label="Smaller text" style="font-weight:700">A</button><button class="ib" data-act="size" data-d="2" aria-label="Bigger text" style="font-weight:700;font-size:25px">A</button></div></div>
   <div class="r num" style="align-items:flex-end"><div><div class="big" id="left"></div><div class="lab" id="leftl"></div></div><div><div class="mid" id="sleft"></div><div class="lab" id="sleftl" style="text-align:right"></div></div></div>
   <div class="track" aria-hidden="true">${t.sections.map((s, i) => `<span style="flex:${s.min}"><i id="b${i}"></i></span>`).join('')}</div></div>
-  <div class="sh"><div><div style="flex:1;min-width:0"><div class="s mute" id="scount"></div><h1 id="sname"></h1></div><button class="sw pen" data-act="pen" id="pen" aria-label="Change the script">${ic('pen')}</button><button class="sw" data-act="pts" id="sw"></button></div></div>
+  <div class="sh"><div><div class="shr"><div class="s mute" id="scount"></div><div class="two2" id="sw" role="group" aria-label="Show"><button data-act="pts" data-v="">Script</button><button data-act="pts" data-v="1">Outline</button></div><button class="pen" data-act="pen" id="pen" aria-label="Change the text">${ic('pen')}</button></div><h1 id="sname"></h1></div></div>
   <div class="body" id="sb"><div class="txt" id="txt"></div></div>
   <div class="ctl" id="ctl"><div class="ctlb"><button class="btn" data-act="prev" aria-label="Previous section" id="prev">${ic('back')}</button><button class="btn" data-act="reset" id="reset">Reset</button><button class="btn" data-act="play" id="play"></button><button class="btn main" data-act="next" id="next"></button></div>
   <div class="ctls" id="selbar"><button class="btn main" data-act="mark" id="mk">Highlight</button><button class="btn" data-act="selpen">Change text</button><button class="btn" data-act="selx" aria-label="Close">${ic('x')}</button></div>
@@ -506,12 +531,11 @@ screens.script = (v) => {
 after.script = (v) => { const t = talk(v.id); if (!t) return; flashed = -1; showPts = !hasScript(t); section(t); clock(); clearInterval(tick); tick = setInterval(clock, 250); wake(true); if (!pen && hasScript(t) && !live.on && !store.get('tipmark', false)) { store.set('tipmark', true); toast('Select words to highlight them. Tap the pencil to change the text.'); } };
 function section(t, keep) {
   const s = t.sections[live.sec], n = t.sections.length, both = (s.script || '').trim() && s.points && s.points.length;
-  $('#scount').textContent = n > 1 ? `Section ${live.sec + 1} of ${n}, ${ml(s.min)} minutes` : `${ml(s.min)} minutes`;
+  $('#scount').innerHTML = n > 1 ? `<span class="wd">Section </span>${live.sec + 1} of ${n}, ${ml(s.min)} min` : `${ml(s.min)} minutes`;
   $('#sname').textContent = n > 1 ? s.name : t.title;
-  const isPts = both ? showPts : !(s.script || '').trim(); $('#pen').hidden = isPts; hideSel(); if (isPts && pen) penOff();
-  $('#sw').hidden = !both; $('#sw').textContent = showPts ? 'Script' : 'Outline';
-  const pts = both ? showPts : !(s.script || '').trim();
-  $('#txt').innerHTML = pts ? ptsHtml(s) : blockHtml(s);
+  const pts = onPts(); hideSel(); $('#pen').hidden = !srcText().trim();
+  $('#sw').hidden = !both; $('#sw').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', !!x.dataset.v === pts));
+  $('#txt').innerHTML = blockHtml(srcText()) || '<p class="mute">Nothing is written for this section yet.</p>';
   $('#txt').style.fontSize = fontSize() + 'px';
   if (!keep) $('#sb').scrollTop = 0;
   $('#next').textContent = live.sec === n - 1 ? 'Finish' : 'Next';
@@ -716,6 +740,7 @@ function addPart(id) {
 
 // ---------- Settings ----------
 screens.settings = () => back('Settings', 'week') + `<div class="body"><div class="in">
+<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2>App version</h2><p class="mute" id="upd" role="status">You have version ${esc(window.TC_VERSION)}.</p><button class="btn" data-act="update">Check for update</button></div>
 <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2>Connection</h2><p class="mute">${!CODE ? 'Not connected. Talks stay on this device only.' : trouble ? esc(trouble) : Q.length ? 'Waiting to send ' + Q.length + (Q.length === 1 ? ' change.' : ' changes.') : 'Connected. Your talks are saved in your Google Drive.'}</p>
 <div class="two">${CODE ? '<button class="btn" data-act="syncnow">Check now</button>' : ''}<button class="btn" data-act="connect">${CODE ? 'Change app code' : 'Enter app code'}</button></div><p class="s mute">Check now also looks for scripts Claude left in the Talk Companion inbox in your Drive.</p></div>
 <div class="card pad" style="display:flex;flex-direction:column;gap:14px"><h2>Timing</h2>
@@ -723,7 +748,6 @@ screens.settings = () => back('Settings', 'week') + `<div class="body"><div clas
 <label class="f" for="c-read">Seconds to open and read a text<input id="c-read" type="number" inputmode="numeric" min="5" max="120" data-c="readSecs" value="${CFG.readSecs}"></label>
 <label class="f" for="c-mid">Midweek meeting day<select id="c-mid" data-c="midday">${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => `<option value="${i}" ${i === +CFG.midday ? 'selected' : ''}>${d}</option>`).join('')}</select></label></div>
 <div class="card pad" style="display:flex;flex-direction:column;gap:6px"><h2>At the stand</h2><p class="mute">Open the script once before you leave home. After that it opens with no signal. ${navigator.wakeLock ? 'The screen stays on while a script is open.' : 'This browser cannot keep the screen on, so set Auto-Lock to Never before a talk.'}</p></div>
-<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2>App version</h2><p class="mute" id="upd" role="status">You have version ${esc(window.TC_VERSION)}.</p><button class="btn" data-act="update">Check for update</button></div>
 <p class="s mute" style="text-align:center">${installed && innerHeight >= innerWidth && Math.max(screen.width, screen.height) - innerHeight > 1 ? `Screen ${Math.max(screen.width, screen.height)}, page ${innerHeight}` : ''}</p></div></div>`;
 
 // ---------- Panels ----------
@@ -804,9 +828,8 @@ const acts = {
       if (v === window.TC_VERSION) say(`You have version ${v}, the newest one.`);
       else {
         say(`Getting version ${v}. The app opens again by itself.`);
-        // If it has not taken over after a while, clear the app's own files and load them again. Talks are kept somewhere else.
-        await new Promise((r) => setTimeout(r, 20000));
-        if (view.name === 'settings') { const g = await navigator.serviceWorker.getRegistration(); if (g) await g.unregister(); for (const k of await caches.keys()) if (k.startsWith('talks-')) await caches.delete(k); store.set('updated', true); location.reload(); }
+        for (let i = 0; i < 40 && !gotBad; i++) await new Promise((r) => setTimeout(r, 500));
+        say(gotBad ? `Version ${v} is out, but not all of it has reached your area yet. The app gets it by itself in a few minutes.` : `Version ${v} is ready. Close the app fully and open it again.`);
       }
     } catch (e) { say('Could not check just now. Try again in a minute.'); }
     b.disabled = false; b.textContent = was;
@@ -875,7 +898,11 @@ const acts = {
   resetall() { undoReset(() => { live.secs = live.secs.map(() => 0); live.sec = 0; live.asked = []; }, 'Timer reset.'); },
   prev() { if (!live.sec) return; stamp(); live.sec--; saveLive(); section(talk(view.id)); clock(); },
   size(b) { CFG.size = Math.min(56, Math.max(16, fontSize() + +b.dataset.d)); saveCfg(); $('#txt').style.fontSize = CFG.size + 'px'; },
-  pts() { showPts = !showPts; section(talk(view.id)); },
+  pts(b) { const v = !!b.dataset.v; if (v === onPts()) return; penSave(true); showPts = v; section(talk(view.id)); penBar(); },
+  bothtext() {
+    const t = talk(view.id), old = t.sections.map((s) => s.script); P.outlineToScript(t.sections).forEach((x, i) => { t.sections[i].script = x; });
+    putTalk(t); draw(); toast('The whole text is now in Script and Outline.', 'Undo', () => { old.forEach((x, i) => { if (t.sections[i]) t.sections[i].script = x; }); putTalk(t); refresh(); });
+  },
   asked(b) { const k = b.dataset.k, i = live.asked.indexOf(k); if (i < 0) live.asked.push(k); else live.asked.splice(i, 1); b.setAttribute('aria-pressed', i < 0); saveLive(); },
   leave() { if (pen) { pen.was = false; penOff(); } stamp(); if (liveTotal() < 5) { live = null; saveLive(); go('talk/' + view.id, true); } else finish(); },
   saverun: (b) => { closeSheet(); saveRun(b.dataset.k); },
@@ -959,12 +986,16 @@ if (store.get('updated', false)) { store.set('updated', false); toast(`Updated t
 // Updates install by themselves: looked for when the app opens, comes to the front, and every few minutes; used as soon as nothing is being typed or timed.
 const canUpdate = 'serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname));
 let lastLook = 0;
+let gotBad = false;
 const swAt = (v) => navigator.serviceWorker.register('sw.js?v=' + v, { updateViaCache: 'none' });
 // Gives the newest version number, and starts getting it when it is not this one.
 async function lookForUpdate() {
   lastLook = Date.now();
   const r = await fetch('version.json?t=' + lastLook, { cache: 'no-store' }); if (!r.ok) throw new Error('No answer');
-  const v = String((await r.json()).v || ''); if (v && v !== window.TC_VERSION) await swAt(v);
+  const v = String((await r.json()).v || ''); if (v && v !== window.TC_VERSION) {
+    const g = await swAt(v), w = g.installing; gotBad = false;
+    if (w) w.addEventListener('statechange', () => { if (w.state === 'redundant') { gotBad = true; lastLook = Date.now() - 180000; } });
+  }
   return v;
 }
 if (canUpdate) {

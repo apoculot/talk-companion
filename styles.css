@@ -251,3 +251,13 @@ details summary{min-height:30px;cursor:pointer}
 .pe .s{font-size:14px;margin-top:8px}
 .peb{position:sticky;top:0;z-index:1;background:var(--soft);display:flex;justify-content:flex-end;gap:8px;padding:8px 0;border-radius:16px 16px 0 0}
 .peb .btn{min-height:44px;font-size:16px;padding:0 18px;background:#fff}.peb .btn.main{background:var(--wine)}
+/* iPad: the system blurs a strip just under its top bar, so start lower when opened from the icon. */
+@media(min-width:700px) and (min-height:600px){html.inst .head{padding-top:calc(var(--top) + 38px)}html.inst .rt{padding-top:calc(var(--top) + 26px)}html.inst .rtop{padding-top:calc(var(--top) + 32px)}}
+.sh>div{display:block;padding:8px 16px 9px 20px}
+.shr{display:flex;align-items:center;gap:8px;margin-bottom:3px}.shr #scount{flex:1;min-width:0}
+.sh .two2{display:flex;background:var(--soft);border-radius:18px;padding:3px}
+.two2 button{height:32px;padding:0 13px;border-radius:16px;font-weight:600;font-size:15px;color:var(--mute);position:relative}
+.two2 button::after{content:"";position:absolute;inset:-7px 0}
+.two2 button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 1px 3px rgba(35,26,30,.18)}
+.sh .pen{height:38px;width:44px;border-radius:19px;background:var(--soft);position:relative}.sh .pen::after{content:"";position:absolute;inset:-4px 0}
+.shr #scount{white-space:nowrap}@media(max-width:400px){.shr .wd{display:none}}

@@ -34,11 +34,14 @@ async function pdfText(buf, tell) {
     const real = lines.filter((l) => l.t.trim());
     const gaps = real.slice(1).map((l, i) => real[i].y - l.y).filter((g) => g > 0).sort((a, b) => a - b), usual = gaps[Math.floor(gaps.length * 0.3)] || 14;
     const right = Math.max(...real.map((l) => l.end)), page1 = out.length;
+    const hs = real.map((l) => l.h).sort((a, b) => a - b), mh = hs[Math.floor(hs.length / 2)], isBig = (l) => l.h > mh * 1.25;
     let start = 0, last = null;
     for (const l of real) {
       const t = l.t.trim(), g = last ? last.y - l.y : 0, wide = last && (g > usual * 1.45 || g < -20), first = (l.end - l.x) * t.split(/\s/)[0].length / t.length;
       // A line set in a little from where its point starts, under a line with no room left, is the rest of that point.
       if (last && !wide && l.x - start > 3 && l.x - start < 11 && last.end + first > right - 14 && out.length > page1) out[out.length - 1] += (/\S-$/.test(out[out.length - 1]) ? '' : ' ') + t;
+      // A heading in big letters over two or three lines is one heading.
+      else if (last && isBig(l) && isBig(last) && Math.abs(l.h - last.h) < 1 && g > 0 && g < l.h * 1.9 && out.length > page1) out[out.length - 1] += ' ' + t;
       else { if (wide) out.push(''); out.push(t); start = l.x; }
       last = l;
     }
