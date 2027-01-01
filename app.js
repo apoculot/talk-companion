@@ -432,7 +432,7 @@ screens.script = (v) => {
   <div class="track" aria-hidden="true">${t.sections.map((s, i) => `<span style="flex:${s.min}"><i id="b${i}"></i></span>`).join('')}</div></div>
   <div class="sh"><div><div style="flex:1;min-width:0"><div class="s mute" id="scount"></div><h1 id="sname"></h1></div><button class="sw" data-act="pts" id="sw"></button></div></div>
   <div class="body" id="sb"><div class="txt" id="txt"></div></div>
-  <div class="ctl"><div><button class="btn" data-act="prev" aria-label="Previous section">${ic('back')}</button><button class="btn" data-act="play" id="play"></button><button class="btn main" data-act="next" id="next"></button></div></div>`;
+  <div class="ctl"><div><button class="btn" data-act="prev" aria-label="Previous section" id="prev">${ic('back')}</button><button class="btn" data-act="reset" id="reset">Reset</button><button class="btn" data-act="play" id="play"></button><button class="btn main" data-act="next" id="next"></button></div></div>`;
 };
 after.script = (v) => { const t = talk(v.id); if (!t) return; flashed = -1; showPts = !hasScript(t); section(t); clock(); clearInterval(tick); tick = setInterval(clock, 250); wake(true); };
 function section(t) {
@@ -444,9 +444,15 @@ function section(t) {
   $('#txt').innerHTML = pts ? ptsHtml(s) : blockHtml(s);
   $('#txt').style.fontSize = fontSize() + 'px';
   $('#sb').scrollTop = 0;
-  $('#next').textContent = live.sec === n - 1 ? 'Finish' : 'Next section';
+  $('#next').textContent = live.sec === n - 1 ? 'Finish' : 'Next';
+  $('#next').setAttribute('aria-label', live.sec === n - 1 ? 'Finish' : 'Next section'); $('#prev').disabled = !live.sec;
 }
 let ticks = 0, wasOn = false;
+function undoReset(fn, text) {
+  const old = JSON.parse(JSON.stringify(live)), id = live.id, show = () => { flashed = -1; saveLive(); section(talk(id)); clock(); };
+  closeSheet(); fn(); show();
+  toast(text, 'Undo', () => { if (!live || live.id !== id || view.name !== 'script') return; live = Object.assign(old, { on: false, last: Date.now() }); show(); });
+}
 function clock() {
   const t = talk(view.id); if (!t || !live || view.name !== 'script') return;
   stamp(); if (live.on && ++ticks % 8 === 0) saveLive();
@@ -459,14 +465,22 @@ function clock() {
   set('#chip', el < 1 && !live.on ? 'Ready' : one ? (left < 0 ? span(left) + ' over' : 'On time') : d <= 10 ? 'On time' : span(d) + (drift > 0 ? ' behind' : ' ahead'));
   $('#chip').className = 'chipx num' + (el < 1 ? '' : one ? (left < 0 ? ' late' : '') : d <= 10 ? '' : drift > 0 ? ' late' : ' early');
   plan.forEach((p, k) => { const b = $('#b' + k); b.style.width = (k < i ? 100 : k > i ? 0 : Math.min(100, live.secs[k] / p * 100)) + '%'; b.style.background = k === i ? '#FFB067' : '#fff'; });
+  const none = el < 1 && !live.on && !live.sec; if ($('#reset').disabled !== none) $('#reset').disabled = none;
   set('#play', live.on ? 'Pause' : el < 1 ? 'Start' : 'Resume');
   if (live.on && sl <= 0 && flashed !== i && sl > -3) { flashed = i; const r = $('#rt'); r.classList.remove('flash'); void r.offsetWidth; r.classList.add('flash'); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
 }
+// Time per section with its total. Used when a rehearsal ends.
+const offBy = (d, near) => (Math.abs(d) < near ? 'on time' : span(d) + (d > 0 ? ' over' : ' under'));
+function logTable(t, secs) {
+  const plan = planOf(t), tot = secs.reduce((a, b) => a + b, 0), cell = (d) => `<td class="num ${d >= 5 ? 'or' : 'mute'}">${Math.abs(d) < 5 ? 'on time' : (d > 0 ? '+' : '−') + mmss(d)}</td>`;
+  return `<div class="card log"><table><thead><tr><th scope="col">Section</th><th scope="col">Plan</th><th scope="col">You</th><th scope="col"><span class="vh">Difference</span></th></tr></thead><tbody>${t.sections.map((s, i) => `<tr><th scope="row">${esc(s.name)}</th><td class="num mute">${mmss(plan[i])}</td><td class="num b">${secs[i] ? mmss(secs[i]) : '–'}</td>${secs[i] ? cell(secs[i] - plan[i]) : '<td class="mute">not done</td>'}</tr>`).join('')}</tbody><tfoot><tr><th scope="row">Total</th><td class="num">${mmss(t.limit * 60)}</td><td class="num">${mmss(tot)}</td>${cell(tot - t.limit * 60)}</tr></tfoot></table></div>`;
+}
 function finish() {
   stamp(); wasOn = live.on; live.on = false; saveLive(); clock();
-  const t = talk(live.id), end = live.sec === t.sections.length - 1, el = liveTotal();
+  const t = talk(live.id), end = live.sec === t.sections.length - 1, secs = live.secs.map((x) => Math.round(x)), el = secs.reduce((a, b) => a + b, 0);
   if (el < 5) { live = null; saveLive(); return go('talk/' + t.id); }
   openSheet(`<h2>${mmss(el)} of ${t.limit} minutes</h2>${end ? '' : '<p class="mute">You stopped before the last section.</p>'}
+  ${t.sections.length > 1 ? logTable(t, secs) : ''}
   <button class="btn main" data-act="saverun" data-k="rehearsal">Save as a rehearsal</button>
   ${end ? '<button class="btn" data-act="saverun" data-k="given">I gave this talk today</button>' : ''}
   <button class="btn" data-act="keepon">Keep going</button><button class="lnk" style="text-align:center" data-act="droprun">Leave without saving</button>`);
@@ -493,10 +507,10 @@ screens.run = (v) => {
   else if (over > 15) tip = `<div class="note warn"><b style="font-size:19px">A little over</b><span>Every section is close to its time. Cut about ${Math.max(5, Math.round(over * pace / 60 / 5) * 5)} words anywhere.</span></div>`;
   else if (over < -t.limit * 6) tip = `<div class="note"><b style="font-size:19px">You have ${span(over)} to spare</b><span>Slow down, or add an illustration or a pause.</span></div>`;
   else tip = `<div class="note"><b style="font-size:19px">It fits the time</b><span>${hot >= 0 ? `“${esc(name(hot))}” ran ${span(r.secs[hot] - r.plan[hot])} long, but the talk still fits.` : 'Every section is close to its plan.'}</span></div>`;
-  const was = all.slice(Math.max(0, n - 2), n);
+  const was = all.slice(Math.max(0, n - 2), n), before = n > 0 && all[n - 1].secs.length === r.secs.length ? all[n - 1] : null;
   return `<div class="rtop"><div><div style="display:flex;align-items:center;justify-content:space-between"><button class="ib" style="margin-left:-14px" data-go="talk/${esc(t.id)}" aria-label="Back to the talk">${ic('back')}</button><span class="s" style="color:var(--pink)">${r.kind === 'given' ? 'At the meeting' : 'Rehearsal ' + (n + 1)}</span></div>
   <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:8px" class="num"><div><div class="big">${mmss(r.total)}</div><div class="s" style="color:var(--pink);margin-top:4px">${Math.abs(over) <= 15 ? 'On time for ' + t.limit + ' minutes' : span(over) + (over > 0 ? ' over ' : ' under ') + t.limit + ' minutes'}</div></div><div class="s" style="text-align:right;color:var(--pink);line-height:1.5">${was.map((x) => `${x.kind === 'given' ? 'Given' : 'Try ' + (all.indexOf(x) + 1)} ${mmss(x.total)}`).join('<br>')}</div></div></div></div>
-  <div class="body"><div class="in">${tip}<div class="card" style="padding:12px 18px 6px"><p class="s mute">The black mark is the planned time.</p><div class="rowline">${r.secs.map((x, i) => { const d = x - r.plan[i], h = i === hot; return `<div class="rs"><div class="l"><span style="font-weight:600;line-height:1.25">${esc(name(i))}</span><span class="num b s ${h ? 'or' : 'mute'}" style="flex:none">${!x && r.part ? 'not done' : Math.abs(d) < 5 ? 'on time' : span(d) + (d > 0 ? ' over' : ' under')}</span></div><div class="g"><i class="${h ? 'hot' : ''}" style="width:${x / max * 100}%"></i><u style="left:${r.plan[i] / max * 100}%"></u></div></div>`; }).join('')}</div></div>
+  <div class="body"><div class="in">${tip}<div class="group"><h2>Time per section</h2></div><div class="card" style="padding:12px 18px 0"><p class="s mute">The black mark is the planned time.</p><div class="rowline">${r.secs.map((x, i) => { const d = x - r.plan[i], h = i === hot, no = !x && r.part; return `<div class="rs"><div class="l"><span style="font-weight:600;line-height:1.25">${esc(name(i))}</span><b class="num tm">${no ? '–' : mmss(x)}</b></div><div class="g"><i class="${h ? 'hot' : ''}" style="width:${x / max * 100}%"></i><u style="left:${r.plan[i] / max * 100}%"></u></div><div class="l s num"><span class="mute">Plan ${mmss(r.plan[i])}${before && before.secs[i] ? `, last time ${mmss(before.secs[i])}` : ''}</span><span class="${h ? 'or b' : 'mute'}" style="flex:none">${no ? 'not done' : offBy(d, 5)}</span></div></div>`; }).join('')}<div class="rs tot"><div class="l"><b>Total</b><b class="num tm">${mmss(r.total)}</b></div><div class="l s num"><span class="mute">Plan ${mmss(t.limit * 60)}${before ? `, last time ${mmss(before.total)}` : ''}</span><span class="${over > 15 ? 'or b' : 'mute'}" style="flex:none">${r.part ? 'not finished' : offBy(over, 5)}</span></div></div></div></div>
   <button class="lnk q" data-act="delrun" style="align-self:center">Delete this result</button></div></div>
   <div class="foot"><div class="two"><button class="btn" data-go="edit/${esc(t.id)}/${Math.max(hot, 0)}">Edit script</button><button class="btn main" data-act="rehearse" data-id="${esc(t.id)}">Rehearse again</button></div></div>`;
 };
@@ -757,6 +771,13 @@ const acts = {
   tdoc() { docFor = view.id; closeSheet(); docSheet(''); },
   play() { stamp(); live.on = !live.on; live.last = Date.now(); saveLive(); wake(true); clock(); },
   next() { const t = talk(view.id); stamp(); if (live.sec === t.sections.length - 1) return finish(); live.sec++; saveLive(); section(t); clock(); },
+  reset() {
+    stamp(); wasOn = live.on; live.on = false; saveLive(); clock();
+    const t = talk(view.id), many = t.sections.length > 1;
+    openSheet(`<h2>Reset the timer?</h2><p class="mute">${many ? `This section is at ${mmss(live.secs[live.sec])}, the whole talk at ${mmss(liveTotal())}.` : `It is at ${mmss(liveTotal())}.`}</p>${many ? '<button class="btn main" data-act="resetsec">Reset this section</button><button class="btn" data-act="resetall">Reset the whole talk</button>' : '<button class="btn main" data-act="resetall">Reset to zero</button>'}<button class="btn" data-act="keepon">Cancel</button>`);
+  },
+  resetsec() { undoReset(() => { live.secs[live.sec] = 0; }, 'Section timer reset.'); },
+  resetall() { undoReset(() => { live.secs = live.secs.map(() => 0); live.sec = 0; live.asked = []; }, 'Timer reset.'); },
   prev() { if (!live.sec) return; stamp(); live.sec--; saveLive(); section(talk(view.id)); clock(); },
   size(b) { CFG.size = Math.min(56, Math.max(16, fontSize() + +b.dataset.d)); saveCfg(); $('#txt').style.fontSize = CFG.size + 'px'; },
   pts() { showPts = !showPts; section(talk(view.id)); },
