@@ -25,7 +25,7 @@ function saveData() {
 const PATHS = {
   back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', plus: '<path d="M12 5v14M5 12h14"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/>',
   cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', lib: '<path d="M5 4h4v16H5zM9 4h4v16H9zM14.5 5l3.8-1 3.7 15-3.8 1z"/>', clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
-  book: '<path d="M12 6.5C10 5 7.5 4.5 4 4.5v14c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2v-14c-3.5 0-6 .5-8 2zM12 6.5v14"/>', find: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>'
+  book: '<path d="M12 6.5C10 5 7.5 4.5 4 4.5v14c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2v-14c-3.5 0-6 .5-8 2zM12 6.5v14"/>', find: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', pen: '<path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19zM14 6.5l3.5 3.5"/>'
 };
 const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
 const PDF = '<svg aria-hidden="true" width="54" height="68" viewBox="0 0 62 78" style="flex:none"><path d="M6 0h36l20 20v52a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6V6a6 6 0 0 1 6-6z" fill="#7A1F3D"/><path d="M42 0l20 20H48a6 6 0 0 1-6-6z" fill="#D9A3B3"/><path d="M12 32h38M12 41h38M12 50h26" stroke="#F3D5DE" stroke-width="3" stroke-linecap="round"/><text x="12" y="69" fill="#fff" font-size="13" font-weight="800">PDF</text></svg>';
@@ -406,21 +406,88 @@ async function wake(on) {
   } catch (e) { lock = null; }
 }
 function leaveScript() {
+  penSave(true); pen = null; sel = null;
   clearInterval(tick); tick = 0; wake(false);
   if (live) { stamp(); if (live.on) live.on = false; if (liveTotal() < 1) live = null; saveLive(); }
 }
 const blockHtml = (s) => {
   let n = 0;
-  return P.blocks(s.script).map((b) => {
-    const rich = (x) => P.marks(x).map((m) => (m.hi !== undefined ? `<mark>${esc(m.hi)}</mark>` : m.it !== undefined ? `<em>${esc(m.it)}</em>` : m.cue !== undefined ? `<span class="cue">${esc(m.cue)}</span>` : esc(m.tx))).join('');
-    if (b.t === 'pause') return `<span class="ps">${b.text ? esc(b.text) : 'Pause' + (b.secs > 3 ? ' ' + b.secs + ' s' : '')}</span>`;
-    if (b.t === 'read') return `<div class="rd"><b>Basahin: ${esc(b.text)}</b><span>${CFG.readSecs} seconds to open and read</span></div>`;
-    if (b.t === 'ask') { const k = live.sec + '.' + n++; return `<button class="ask" data-act="asked" data-k="${k}" aria-pressed="${live.asked.includes(k)}"><span class="ck">${ic('check')}</span><span>${rich(b.text)}${b.answer ? `<small>${rich(b.answer)}</small>` : ''}</span></button>`; }
-    if (b.t === 'sub') return `<p class="sub">${rich(b.text)}</p>`;
-    if (b.t === 'li') return `<p class="li">${rich(b.text)}</p>`;
-    return `<p>${rich(b.text)}</p>`;
+  return P.blocks(s.script).map((b, x) => {
+    const at = `data-b="${x}"`;
+    // data-o says where the words start in the paragraph, so a selection can be found again in the script.
+    const rich = (t, on = 1) => P.pieces(t).map((m) => { const o = on ? ` data-o="${m.o}"` : ''; return m.k === 'hi' ? `<mark${m.m === '==' ? ' class="own"' : ''}${o}>${esc(m.s)}</mark>` : m.k === 'it' ? `<em${o}>${esc(m.s)}</em>` : m.k === 'cue' ? `<span class="cue">${esc(m.s)}</span>` : `<span${o}>${esc(m.s)}</span>`; }).join('');
+    if (b.t === 'pause') return `<span class="ps" ${at}>${b.text ? esc(b.text) : 'Pause' + (b.secs > 3 ? ' ' + b.secs + ' s' : '')}</span>`;
+    if (b.t === 'read') return `<div class="rd" ${at}><b>Basahin: ${esc(b.text)}</b><span>${CFG.readSecs} seconds to open and read</span></div>`;
+    if (b.t === 'ask') { const k = live.sec + '.' + n++; return `<button class="ask" data-act="asked" data-k="${k}" ${at} aria-pressed="${live.asked.includes(k)}"><span class="ck">${ic('check')}</span><span>${rich(b.text)}${b.answer ? `<small>${rich(b.answer, 0)}</small>` : ''}</span></button>`; }
+    if (b.t === 'sub') return `<p class="sub" ${at}>${rich(b.text, 0)}</p>`;
+    return `<p ${b.t === 'li' ? 'class="li" ' : ''}${at}>${rich(b.text)}</p>`;
   }).join('');
 };
+
+// ---------- Highlight and change the script while rehearsing ----------
+// pen: the paragraphs can be tapped and changed; { was: the clock ran, b: paragraph being changed, v: its new words }.
+// sel: the words that are selected; { k: section, parts: [[paragraph, [[from, to], ...]], ...], clear }.
+let pen = null, sel = null, selTimer = 0;
+const secNow = () => { const t = live && talk(live.id); return t && t.sections[live.sec]; };
+function setScript(text, label, quiet) {
+  const t = talk(live.id), k = live.sec, s = t && t.sections[k], old = s && s.script; if (!s || text === null || text === old) return false;
+  s.script = text; putTalk(t, true);
+  if (quiet) return true;
+  redrawText();
+  if (label) toast(label, 'Undo', () => { const now = talk(t.id); if (!now || !now.sections[k]) return; now.sections[k].script = old; putTalk(now, true); if (view.name === 'script' && live && live.id === t.id && live.sec === k) redrawText(); });
+  return true;
+}
+function redrawText() { if (!secNow()) return; const b = $('#sb'), y = b.scrollTop; section(talk(live.id), true); b.scrollTop = y; penBar(); }
+function penBar() {
+  const c = $('#ctl'); if (!c) return;
+  c.classList.toggle('pen', !!pen); $('#txt').classList.toggle('pen', !!pen); $('#pen').setAttribute('aria-pressed', !!pen);
+  if (pen && secNow()) { const s = secNow(), e = P.estimate(s.script, CFG.wpm, CFG.readSecs); $('#pinfo').innerHTML = `<b>${pen.was ? 'Clock paused. ' : ''}Tap a paragraph</b><span class="${e.secs - s.min * 60 > 20 ? 'or' : ''}">This section: about ${mmss(Math.round(e.secs / 5) * 5)} of ${ml(s.min)} min</span>`; }
+}
+function penOn() { if (pen || !secNow()) return; stamp(); pen = { was: live.on, b: null }; live.on = false; saveLive(); hideSel(); penBar(); clock(); }
+function penOff() { penSave(); const was = pen && pen.was; pen = null; penBar(); if (was) { live.on = true; live.last = Date.now(); saveLive(); } clock(); }
+function penOpen(i) {
+  penSave(); if (!secNow()) return; const b = P.blocks(secNow().script)[i], el = $(`#txt [data-b="${i}"]`); if (!b || !el) return;
+  pen.b = b; pen.v = P.editText(b);
+  const d = document.createElement('div'); d.className = 'pe';
+  d.innerHTML = `<div class="peb"><button class="btn" data-act="pencancel">Cancel</button><button class="btn main" data-act="pensave">Save</button></div><textarea id="pet" aria-label="Words of this paragraph" spellcheck="false">${esc(pen.v)}</textarea><p class="s mute">A new line starts a new paragraph. Empty it to take the paragraph out.</p>`;
+  el.replaceWith(d); const a = $('#pet'); grow(a); d.scrollIntoView({ block: 'start' }); a.focus({ preventScroll: true });
+}
+function penSave(quiet) {
+  if (!pen || !pen.b) return; const b = pen.b, v = pen.v; pen.b = null; if (!secNow()) return;
+  const x = P.editBlock(secNow().script, b, v);
+  if (x === null) { if (!quiet) toast('The script changed in the meantime. Try again.'); }
+  else if (setScript(x, 'Saved to your script.', quiet)) return;
+  if (!quiet) redrawText();
+}
+// What is selected, as places in the script.
+function readSel() {
+  const g = getSelection(), box = $('#txt'); if (!g || g.isCollapsed || !g.rangeCount || !box || (pen && pen.b)) return null;
+  const r = g.getRangeAt(0); if (!r.intersectsNode(box)) return null;
+  const parts = new Map(); let clear = true;
+  box.querySelectorAll('[data-o]').forEach((e) => {
+    const n = e.firstChild, p = e.closest('[data-b]'); if (!n || !r.intersectsNode(n)) return;
+    const from = n === r.startContainer ? r.startOffset : 0, to = n === r.endContainer ? r.endOffset : n.length; if (from >= to || !n.data.slice(from, to).trim()) return;
+    const o = +e.dataset.o, k = +p.dataset.b; if (!parts.has(k)) parts.set(k, []); parts.get(k).push([o + from, o + to]); if (e.tagName !== 'MARK') clear = false;
+  });
+  return parts.size ? { k: live.sec, parts: [...parts], clear } : null;
+}
+function showSel(x) { clearTimeout(selTimer); sel = x; $('#mk').textContent = x.clear ? 'Remove highlight' : 'Highlight'; $('#ctl').classList.add('sel'); }
+function hideSel() { clearTimeout(selTimer); sel = null; const c = $('#ctl'); if (c) c.classList.remove('sel'); }
+document.addEventListener('selectionchange', () => {
+  if (view.name !== 'script' || !live || !$('#txt')) return;
+  const x = readSel(); if (x) showSel(x);
+  // Tapping the button drops the selection first on a phone, so the bar stays a moment longer.
+  else if (sel && !sel.tap) { clearTimeout(selTimer); selTimer = setTimeout(hideSel, 900); }
+});
+document.addEventListener('mousedown', (e) => { if (e.target.closest('#selbar')) e.preventDefault(); });
+function markSel() {
+  const x = sel; if (!x || x.k !== live.sec || !secNow()) return hideSel();
+  let text = secNow().script; const bs = P.blocks(text);
+  // Last paragraph first: the places of the ones before it stay right.
+  x.parts.slice().sort((p, q) => q[0] - p[0]).forEach(([i, spans]) => { const y = bs[i] && P.markBlock(text, bs[i], spans, !x.clear); if (y) text = y; });
+  const g = getSelection(); if (g) g.removeAllRanges();
+  setScript(text); hideSel();
+}
 const ptsHtml = (s) => (s.points || []).map((p) => `<p class="li">${esc(p)}</p>`).join('') || '<p class="mute">No outline points for this section.</p>';
 const fontSize = () => CFG.size || (innerWidth >= 760 ? 30 : 22);
 screens.script = (v) => {
@@ -430,20 +497,23 @@ screens.script = (v) => {
   return `<div class="rt" id="rt"><div class="r"><button class="ib" style="margin-left:-10px" data-act="leave" aria-label="Close script">${ic('back')}</button><span class="chipx num" id="chip"></span><div style="display:flex;margin-right:-8px"><button class="ib" data-act="size" data-d="-2" aria-label="Smaller text" style="font-weight:700">A</button><button class="ib" data-act="size" data-d="2" aria-label="Bigger text" style="font-weight:700;font-size:25px">A</button></div></div>
   <div class="r num" style="align-items:flex-end"><div><div class="big" id="left"></div><div class="lab" id="leftl"></div></div><div><div class="mid" id="sleft"></div><div class="lab" id="sleftl" style="text-align:right"></div></div></div>
   <div class="track" aria-hidden="true">${t.sections.map((s, i) => `<span style="flex:${s.min}"><i id="b${i}"></i></span>`).join('')}</div></div>
-  <div class="sh"><div><div style="flex:1;min-width:0"><div class="s mute" id="scount"></div><h1 id="sname"></h1></div><button class="sw" data-act="pts" id="sw"></button></div></div>
+  <div class="sh"><div><div style="flex:1;min-width:0"><div class="s mute" id="scount"></div><h1 id="sname"></h1></div><button class="sw pen" data-act="pen" id="pen" aria-label="Change the script">${ic('pen')}</button><button class="sw" data-act="pts" id="sw"></button></div></div>
   <div class="body" id="sb"><div class="txt" id="txt"></div></div>
-  <div class="ctl"><div><button class="btn" data-act="prev" aria-label="Previous section" id="prev">${ic('back')}</button><button class="btn" data-act="reset" id="reset">Reset</button><button class="btn" data-act="play" id="play"></button><button class="btn main" data-act="next" id="next"></button></div></div>`;
+  <div class="ctl" id="ctl"><div class="ctlb"><button class="btn" data-act="prev" aria-label="Previous section" id="prev">${ic('back')}</button><button class="btn" data-act="reset" id="reset">Reset</button><button class="btn" data-act="play" id="play"></button><button class="btn main" data-act="next" id="next"></button></div>
+  <div class="ctls" id="selbar"><button class="btn main" data-act="mark" id="mk">Highlight</button><button class="btn" data-act="selpen">Change text</button><button class="btn" data-act="selx" aria-label="Close">${ic('x')}</button></div>
+  <div class="ctle"><p id="pinfo"></p><button class="btn main" data-act="pendone">Done</button></div></div>`;
 };
-after.script = (v) => { const t = talk(v.id); if (!t) return; flashed = -1; showPts = !hasScript(t); section(t); clock(); clearInterval(tick); tick = setInterval(clock, 250); wake(true); };
-function section(t) {
+after.script = (v) => { const t = talk(v.id); if (!t) return; flashed = -1; showPts = !hasScript(t); section(t); clock(); clearInterval(tick); tick = setInterval(clock, 250); wake(true); if (!pen && hasScript(t) && !live.on && !store.get('tipmark', false)) { store.set('tipmark', true); toast('Select words to highlight them. Tap the pencil to change the text.'); } };
+function section(t, keep) {
   const s = t.sections[live.sec], n = t.sections.length, both = (s.script || '').trim() && s.points && s.points.length;
   $('#scount').textContent = n > 1 ? `Section ${live.sec + 1} of ${n}, ${ml(s.min)} minutes` : `${ml(s.min)} minutes`;
   $('#sname').textContent = n > 1 ? s.name : t.title;
+  const isPts = both ? showPts : !(s.script || '').trim(); $('#pen').hidden = isPts; hideSel(); if (isPts && pen) penOff();
   $('#sw').hidden = !both; $('#sw').textContent = showPts ? 'Script' : 'Outline';
   const pts = both ? showPts : !(s.script || '').trim();
   $('#txt').innerHTML = pts ? ptsHtml(s) : blockHtml(s);
   $('#txt').style.fontSize = fontSize() + 'px';
-  $('#sb').scrollTop = 0;
+  if (!keep) $('#sb').scrollTop = 0;
   $('#next').textContent = live.sec === n - 1 ? 'Finish' : 'Next';
   $('#next').setAttribute('aria-label', live.sec === n - 1 ? 'Finish' : 'Next section'); $('#prev').disabled = !live.sec;
 }
@@ -771,6 +841,13 @@ const acts = {
   tdoc() { docFor = view.id; closeSheet(); docSheet(''); },
   play() { stamp(); live.on = !live.on; live.last = Date.now(); saveLive(); wake(true); clock(); },
   next() { const t = talk(view.id); stamp(); if (live.sec === t.sections.length - 1) return finish(); live.sec++; saveLive(); section(t); clock(); },
+  pen() { if (pen) penOff(); else penOn(); },
+  pendone() { penOff(); },
+  pensave() { penSave(); },
+  pencancel() { pen.b = null; redrawText(); },
+  mark() { markSel(); },
+  selx() { const g = getSelection(); if (g) g.removeAllRanges(); hideSel(); },
+  selpen() { const i = sel && sel.parts[0][0]; const g = getSelection(); if (g) g.removeAllRanges(); hideSel(); if (i === null || i === undefined) return; penOn(); penOpen(i); },
   reset() {
     stamp(); wasOn = live.on; live.on = false; saveLive(); clock();
     const t = talk(view.id), many = t.sections.length > 1;
@@ -782,7 +859,7 @@ const acts = {
   size(b) { CFG.size = Math.min(56, Math.max(16, fontSize() + +b.dataset.d)); saveCfg(); $('#txt').style.fontSize = CFG.size + 'px'; },
   pts() { showPts = !showPts; section(talk(view.id)); },
   asked(b) { const k = b.dataset.k, i = live.asked.indexOf(k); if (i < 0) live.asked.push(k); else live.asked.splice(i, 1); b.setAttribute('aria-pressed', i < 0); saveLive(); },
-  leave() { stamp(); if (liveTotal() < 5) { live = null; saveLive(); go('talk/' + view.id, true); } else finish(); },
+  leave() { if (pen) { pen.was = false; penOff(); } stamp(); if (liveTotal() < 5) { live = null; saveLive(); go('talk/' + view.id, true); } else finish(); },
   saverun: (b) => { closeSheet(); saveRun(b.dataset.k); },
   droprun() { const id = view.id; closeSheet(); live = null; saveLive(); go('talk/' + id, true); },
   keepon() { closeSheet(); if (wasOn) { live.on = true; live.last = Date.now(); saveLive(); } clock(); },
@@ -796,6 +873,12 @@ function redrawAdd() { store.set('form', form); keepScroll(); }
 function keepScroll() { const y = ($('.body') || {}).scrollTop; draw(); if ($('.body')) $('.body').scrollTop = y; }
 
 document.addEventListener('click', (e) => {
+  if (view.name === 'script' && live) {
+    const p = e.target.closest('#txt [data-b]'), g = getSelection();
+    if (p && pen && (!g || g.isCollapsed)) { penOpen(+p.dataset.b); return; }
+    const m = e.target.closest('#txt mark[data-o]');
+    if (m && p && !pen && (!g || g.isCollapsed)) { const o = +m.dataset.o; showSel({ k: live.sec, parts: [[+p.dataset.b, [[o, o + m.textContent.length]]]], clear: true, tap: true }); selTimer = setTimeout(hideSel, 5000); return; }
+  }
   const g = e.target.closest('[data-go]'), a = e.target.closest('[data-act]');
   if (a) { const f = acts[a.dataset.act]; if (f) f(a); }
   else if (g) { if (view.name === 'edit') saveEdit(); go(g.dataset.go); }
@@ -829,6 +912,7 @@ document.addEventListener('input', (e) => {
   else if (t.id === 'd-title') { draft.title = t.value; if (!draft.editing) store.set('draft', draft); }
   else if (t.id === 'd-date') { if (t.value) draft.date = t.value; }
   else if (t.id === 'd-limit') { const v = Math.round(+t.value); if (v >= 1 && v <= 120) { draft.limit = v; checkSum(); } }
+  else if (t.id === 'pet') { if (pen) pen.v = t.value; grow(t); }
   else if (t.id === 'ed') { showEst(); clearTimeout(editTimer); editTimer = setTimeout(saveEdit, 800); }
   else if (t.id === 'olq') { $('#ollist').innerHTML = outlineRows(t.value); }
   else if (t.id === 'lib') { libQ = t.value; $('#liblist').innerHTML = libList(); }
@@ -840,10 +924,10 @@ document.addEventListener('keydown', (e) => {
   if (view.name === 'script' && sheet.hidden && !/INPUT|TEXTAREA|BUTTON/.test(e.target.tagName)) { if (e.key === ' ') { e.preventDefault(); acts.play(); } if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); acts.next(); } if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); acts.prev(); } }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (view.name === 'script') { wake(true); clock(); } sync(); }
-  else { if (view.name === 'edit') saveEdit(); stamp(); saveLive(); }
+  if (document.visibilityState === 'visible') { if (view.name === 'script') { wake(true); if (pen && !pen.b && $('#pet')) redrawText(); clock(); } sync(); }
+  else { if (view.name === 'edit') saveEdit(); penSave(true); stamp(); saveLive(); }
 });
-addEventListener('pagehide', () => { if (view.name === 'edit') saveEdit(); stamp(); saveLive(); });
+addEventListener('pagehide', () => { if (view.name === 'edit') saveEdit(); penSave(true); stamp(); saveLive(); });
 addEventListener('online', () => sync());
 addEventListener('hashchange', () => { if (view.name === 'edit') saveEdit(); route(); });
 

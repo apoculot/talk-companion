@@ -357,26 +357,100 @@ const ASK = /^[*_]{0,2}(?:tanong|side question|question|q)\s*\d{0,2}\s*[:.)][*_]
 const ANSWER = /^[*_]{0,2}(?:sagot|answer|a)\s*:[*_]{0,2}\s*(.+)$/i;
 function blocks(text) {
   const out = [];
+  let i = -1;
   for (const raw of clean(text).split('\n')) {
-    const l = raw.trim();
+    const l = raw.trim(); i++;
     if (!l || /^[-=_*]{3,}$/.test(l)) continue;
     let m;
-    if ((m = l.match(PAUSE))) { out.push({ t: 'pause', secs: +m[1] || 3 }); continue; }
-    if ((m = l.match(/^[*_]*\[\s*(?:basahin|read)\b[:\s]+([^\[\]]{3,100})\][*_.]*$/i)) && refsIn(' ' + m[1]).length) { out.push({ t: 'read', text: m[1].replace(/^(?:po\s+)?(?:natin\s+)?(?:ang\s+)?/i, '').trim() }); continue; }
-    if (/^[*_]*\[[^\[\]]+\][*_.]*$/.test(l) && !READ.test(l)) { const c = l.replace(/^[*_]*\[|\][*_.]*$/g, ''); out.push({ t: 'pause', secs: cueSecs(c), text: c }); continue; }
-    if (l.length < 110 && (m = l.match(READ)) && refsIn(' ' + m[1]).length) { out.push({ t: 'read', text: m[1].replace(/^(?:po\s+)?(?:natin\s+)?(?:ang\s+)?/i, '').trim() }); continue; }
-    if ((m = l.match(ASK))) { out.push({ t: 'ask', text: m[1], answer: '' }); continue; }
-    if ((m = l.match(ANSWER)) && out.length && out[out.length - 1].t === 'ask') { out[out.length - 1].answer = m[1]; continue; }
-    if (/^#{1,6}\s/.test(l)) { out.push({ t: 'sub', text: bareName(l) }); continue; }
-    if ((m = l.match(/^[•●▪◦*-]\s+(.+)$/))) { out.push({ t: 'li', text: m[1] }); continue; }
-    out.push({ t: 'p', text: l });
+    if ((m = l.match(PAUSE))) { out.push({ t: 'pause', secs: +m[1] || 3, i, raw: l }); continue; }
+    if ((m = l.match(/^[*_]*\[\s*(?:basahin|read)\b[:\s]+([^\[\]]{3,100})\][*_.]*$/i)) && refsIn(' ' + m[1]).length) { out.push({ t: 'read', text: m[1].replace(/^(?:po\s+)?(?:natin\s+)?(?:ang\s+)?/i, '').trim(), i, raw: l }); continue; }
+    if (/^[*_]*\[[^\[\]]+\][*_.]*$/.test(l) && !READ.test(l)) { const c = l.replace(/^[*_]*\[|\][*_.]*$/g, ''); out.push({ t: 'pause', secs: cueSecs(c), text: c, i, raw: l }); continue; }
+    if (l.length < 110 && (m = l.match(READ)) && refsIn(' ' + m[1]).length) { out.push({ t: 'read', text: m[1].replace(/^(?:po\s+)?(?:natin\s+)?(?:ang\s+)?/i, '').trim(), i, raw: l }); continue; }
+    if ((m = l.match(ASK))) { out.push({ t: 'ask', text: m[1], answer: '', i, raw: l, off: l.length - m[1].length }); continue; }
+    if ((m = l.match(ANSWER)) && out.length && out[out.length - 1].t === 'ask') { Object.assign(out[out.length - 1], { answer: m[1], more: l, j: i }); continue; }
+    if (/^#{1,6}\s/.test(l)) { out.push({ t: 'sub', text: bareName(l), i, raw: l }); continue; }
+    if ((m = l.match(/^[•●▪◦*-]\s+(.+)$/))) { out.push({ t: 'li', text: m[1], i, raw: l, off: l.length - m[1].length }); continue; }
+    out.push({ t: 'p', text: l, i, raw: l, off: 0 });
   }
   return out;
 }
 // Splits a paragraph into pieces: **highlight** or ==highlight==, *italic*, and [stage cues].
 function marks(text) {
-  return text.split(/(\*\*[^*]+\*\*|==[^=]+==|\*[^*\s][^*]*\*|\[[^\[\]]{2,120}\])/).filter(Boolean).map((p) => (/^(\*\*|==)./.test(p) && p.length > 4 ? { hi: p.slice(2, -2) } : /^\[.+\]$/.test(p) ? { cue: p.slice(1, -1) } : /^\*.+\*$/.test(p) ? { it: p.slice(1, -1) } : { tx: p }));
+  return pieces(text).map((p) => (p.k === 'hi' ? { hi: p.s } : p.k === 'cue' ? { cue: p.s } : p.k === 'it' ? { it: p.s } : { tx: p.s }));
 }
+// The same pieces with the place (o) where each one's words start in the text. m is the mark used for a highlight.
+function pieces(text) {
+  let at = 0;
+  return text.split(/(\*\*[^*]+\*\*|==[^=]+==|\*[^*\s][^*]*\*|\[[^\[\]]{2,120}\])/).filter(Boolean).map((p) => {
+    const o = at; at += p.length;
+    if (/^(\*\*|==)./.test(p) && p.length > 4) return { k: 'hi', s: p.slice(2, -2), o: o + 2, m: p.slice(0, 2) };
+    if (/^\[.+\]$/.test(p)) return { k: 'cue', s: p.slice(1, -1), o: o + 1, raw: p };
+    if (/^\*.+\*$/.test(p)) return { k: 'it', s: p.slice(1, -1), o: o + 1, raw: p };
+    return { k: 'tx', s: p, o };
+  });
+}
+// Writes runs of [words, mark or ''] back as text. Spaces at the ends stay outside the highlight.
+function writeRuns(runs) {
+  const out = [];
+  runs.forEach(([x, m]) => { if (!x) return; const l = out[out.length - 1]; if (l && l[1] === m) l[0] += x; else out.push([x, m]); });
+  return out.map(([x, m]) => {
+    if (!m || !x.trim()) return x;
+    if (x.includes('=')) m = '**'; if (m === '**' && x.includes('*')) return x;
+    const [, a, w, z] = x.match(/^(\s*)([\s\S]*?)(\s*)$/); return a + m + w + m + z;
+  }).join('');
+}
+const wordCh = (c) => !!c && /[\p{L}\p{M}\d'’-]/u.test(c);
+// Highlights (on) or clears (off) parts of a paragraph. spans are [from, to] places in the text; they grow to whole words.
+function highlight(text, spans, on) {
+  const runs = [];
+  for (const p of pieces(text)) {
+    if (p.k === 'cue') { runs.push([p.raw, '']); continue; }
+    const hit = new Array(p.s.length).fill(false); let any = false;
+    spans.forEach(([a, b]) => {
+      a = Math.max(0, a - p.o); b = Math.min(p.s.length, b - p.o); if (a >= b) return;
+      while (a < b && /\s/.test(p.s[a])) a++; while (b > a && /\s/.test(p.s[b - 1])) b--; if (a >= b) { hit.fill(true, Math.max(0, a - 1), b + 1); return; }
+      while (a > 0 && wordCh(p.s[a]) && wordCh(p.s[a - 1])) a--; while (b < p.s.length && wordCh(p.s[b - 1]) && wordCh(p.s[b])) b++;
+      hit.fill(true, a, b); any = true;
+    });
+    if (p.k === 'it' && !(on && any)) { runs.push([p.raw, '']); continue; }
+    for (let i = 0; i < p.s.length;) { let j = i; while (j < p.s.length && hit[j] === hit[i]) j++; runs.push([p.s.slice(i, j), hit[i] ? (on ? p.m || '==' : '') : p.m || '']); i = j; }
+  }
+  // Two highlights with only a space between them become one when the space was in the selection.
+  if (on) for (let i = 1; i < runs.length - 1; i++) if (!runs[i][1] && /^\s+$/.test(runs[i][0]) && runs[i - 1][1] && runs[i - 1][1] === runs[i + 1][1]) runs[i][1] = runs[i - 1][1];
+  return writeRuns(runs);
+}
+const unmark = (text) => pieces(text).map((p) => (p.k === 'hi' ? p.s : p.raw || p.s)).join('');
+// Puts the highlights of the old wording onto the new wording, word by word.
+function remark(old, now) {
+  const split = (x) => x.match(/[\p{L}\p{M}\d'’-]+|\s+|[^\p{L}\p{M}\d'’\s-]/gu) || [], A = [], B = split(now);
+  if (!/\*\*|==/.test(old)) return now;
+  pieces(old).forEach((p) => split(p.k === 'hi' ? p.s : p.raw || p.s).forEach((w) => A.push([w, p.k === 'hi' ? p.m : ''])));
+  if (!A.some((x) => x[1]) || A.length * B.length > 4e6) return now;
+  const n = A.length, m = B.length, L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i][0] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const f = new Array(m).fill(null);
+  for (let i = 0, j = 0; i < n && j < m;) { if (A[i][0] === B[j]) { f[j] = A[i][1]; i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+  for (let j = 0; j < m; j++) if (f[j] === null) { const a = j ? f[j - 1] : ''; let k = j; while (k < m && f[k] === null) k++; f[j] = a && k < m && f[k] === a ? a : ''; }
+  return writeRuns(B.map((w, j) => [w, f[j]]));
+}
+// Changes paragraph b (from blocks) of a section's script. text '' takes it out; each new line becomes a paragraph of its own.
+const lead = (b) => (b.t === 'li' ? b.raw.slice(0, b.off) : b.t === 'sub' ? b.raw.match(/^#{1,6}\s+/)[0] : '');
+function editText(b) { const x = b.raw.slice(lead(b).length); return unmark(x) + (b.more ? '\n' + unmark(b.more) : ''); }
+function swapLines(script, b, lines) {
+  const all = clean(script).split('\n'); if ((all[b.i] || '').trim() !== b.raw) return null;
+  const to = b.more ? b.j : b.i; if (!lines.length && to + 1 < all.length && !all[to + 1].trim()) all.splice(to + 1, 1);
+  all.splice(b.i, to - b.i + 1, ...lines); return all.join('\n');
+}
+function editBlock(script, b, text) {
+  if (text.trim() === editText(b).trim()) return script;
+  const l = clean(text).split('\n').map((x) => x.trim()).filter(Boolean), pre = lead(b), old = b.raw.slice(pre.length);
+  if (b.t === 'ask') return swapLines(script, b, l.map((x, i) => remark(i ? b.more || '' : old, x)));
+  // Highlights are found again over the whole paragraph, so splitting it in two keeps them.
+  const re = remark(old, l.join(' \u0001 ')).replace(/(\*\*|==)([^*=]*\u0001[^*=]*)\1/g, (m, k, x) => x.split('\u0001').map((y) => (y.trim() ? k + y.trim() + k : '')).join(' \u0001 ')).split('\u0001').map((x) => x.trim()).filter(Boolean), out = [];
+  re.forEach((x, i) => { if (i && b.t !== 'li') out.push(''); out.push((b.t === 'li' || !i ? pre : '') + x); });
+  return swapLines(script, b, out);
+}
+function markBlock(script, b, spans, on) { return b.off === undefined ? null : swapLines(script, b, [b.raw.slice(0, b.off) + highlight(b.text, spans, on)].concat(b.more ? clean(script).split('\n').slice(b.i + 1, b.j + 1) : [])); }
 // Waiting for people to open their Bibles takes longer than a short pause.
 function cueSecs(c) { return /^oras\b/i.test(c) ? 0 : /buksan|buklat|makabuklat|bibliya|teksto/i.test(c) ? 15 : 3; }
 // Words that are spoken, and seconds taken by the cues inside a paragraph.
@@ -490,6 +564,6 @@ function mdHtml(md) {
 }
 
 const outlineNo = (t) => { const m = (clean(t).split('\n').map((l) => l.trim()).find(Boolean) || '').match(TOP); return m ? +m[1] : 0; };
-const api = { refFinder, outlineNo, outlineList, jammed, rescue, unwrap, alike, headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
+const api = { pieces, highlight, remark, unmark, editText, editBlock, markBlock, refFinder, outlineNo, outlineList, jammed, rescue, unwrap, alike, headCase, mdHtml, prepList, prepItem, refsIn, parseOutline, splitScript, sectionsFromScript, blocks, marks, estimate, parseInbox, kindOf, words, spread, sentenceCase };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Parse = api;
 })(this);
