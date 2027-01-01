@@ -723,7 +723,8 @@ screens.settings = () => back('Settings', 'week') + `<div class="body"><div clas
 <label class="f" for="c-read">Seconds to open and read a text<input id="c-read" type="number" inputmode="numeric" min="5" max="120" data-c="readSecs" value="${CFG.readSecs}"></label>
 <label class="f" for="c-mid">Midweek meeting day<select id="c-mid" data-c="midday">${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => `<option value="${i}" ${i === +CFG.midday ? 'selected' : ''}>${d}</option>`).join('')}</select></label></div>
 <div class="card pad" style="display:flex;flex-direction:column;gap:6px"><h2>At the stand</h2><p class="mute">Open the script once before you leave home. After that it opens with no signal. ${navigator.wakeLock ? 'The screen stays on while a script is open.' : 'This browser cannot keep the screen on, so set Auto-Lock to Never before a talk.'}</p></div>
-<p class="s mute" style="text-align:center">Version ${esc(window.TC_VERSION)}${installed && innerHeight >= innerWidth && Math.max(screen.width, screen.height) - innerHeight > 1 ? `. Screen ${Math.max(screen.width, screen.height)}, page ${innerHeight}` : ''}</p></div></div>`;
+<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2>App version</h2><p class="mute" id="upd" role="status">You have version ${esc(window.TC_VERSION)}.</p><button class="btn" data-act="update">Check for update</button></div>
+<p class="s mute" style="text-align:center">${installed && innerHeight >= innerWidth && Math.max(screen.width, screen.height) - innerHeight > 1 ? `Screen ${Math.max(screen.width, screen.height)}, page ${innerHeight}` : ''}</p></div></div>`;
 
 // ---------- Panels ----------
 function openSheet(html) { sheet.innerHTML = `<div role="dialog" aria-modal="true">${html}</div>`; sheet.hidden = false; const f = $('input,textarea,button', sheet); if (f && !/INPUT|TEXTAREA/.test(f.tagName)) f.focus({ preventScroll: true }); }
@@ -792,6 +793,23 @@ const acts = {
     b.disabled = true; b.textContent = 'Connecting…'; CODE = v;
     try { const r = await call('sync', { rev: 'first', ops: [] }, 40000); store.set('code', v); trouble = ''; D.rev = ''; const mine = D.talks.filter((t) => !t.sample && !r.talks.some((x) => x.id === t.id)); mine.forEach((t) => queue({ op: 'talk', item: t })); closeSheet(); toast('Connected.'); draw(); sync(); }
     catch (e) { CODE = was; if (er) { er.textContent = e.message; er.hidden = false; } b.disabled = false; b.textContent = 'Connect'; }
+  },
+  async update(b) {
+    const say = (x) => { const e = $('#upd'); if (e) e.textContent = x; }, was = b.textContent;
+    if (navigator.onLine === false) return say('There is no internet right now.');
+    if (!canUpdate) return location.reload();
+    b.disabled = true; say('Checking…');
+    try {
+      const v = await lookForUpdate();
+      if (v === window.TC_VERSION) say(`You have version ${v}, the newest one.`);
+      else {
+        say(`Getting version ${v}. The app opens again by itself.`);
+        // If it has not taken over after a while, clear the app's own files and load them again. Talks are kept somewhere else.
+        await new Promise((r) => setTimeout(r, 20000));
+        if (view.name === 'settings') { const g = await navigator.serviceWorker.getRegistration(); if (g) await g.unregister(); for (const k of await caches.keys()) if (k.startsWith('talks-')) await caches.delete(k); store.set('updated', true); location.reload(); }
+      }
+    } catch (e) { say('Could not check just now. Try again in a minute.'); }
+    b.disabled = false; b.textContent = was;
   },
   async syncnow(b) { b.disabled = true; b.textContent = 'Checking…'; const ok = await sync(true); draw(); toast(ok ? 'Everything is up to date.' : trouble || 'Still checking.'); },
   sample() { const s = JSON.parse(JSON.stringify(window.TC_SAMPLE)); s.sections.forEach((x) => { x.points = []; x.refs = P.refsIn(x.script); x.reads = x.refs; }); const t = Object.assign({ id: uid('t'), date: nextDay(0), created: Date.now(), sample: true }, s); putTalk(t); go('talk/' + t.id); },
@@ -938,13 +956,27 @@ if (live && live.on && Date.now() - live.last > 9e5) { live.on = false; saveLive
 if (live && live.on) history.replaceState(null, '', '#script/' + live.id);
 route(); sync();
 if (store.get('updated', false)) { store.set('updated', false); toast(`Updated to version ${window.TC_VERSION}.`); }
-// Updates install by themselves: looked for each time the app comes to the front, used as soon as nothing is being typed or timed.
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
-  const sw = navigator.serviceWorker, had = !!sw.controller;
-  let reg = null;
-  sw.register('sw.js').then((r) => { reg = r; }).catch(() => { });
-  sw.addEventListener('controllerchange', () => { if (had) { fresh = true; useFresh(); } });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && reg) reg.update().catch(() => { }); });
+// Updates install by themselves: looked for when the app opens, comes to the front, and every few minutes; used as soon as nothing is being typed or timed.
+const canUpdate = 'serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname));
+let lastLook = 0;
+const swAt = (v) => navigator.serviceWorker.register('sw.js?v=' + v, { updateViaCache: 'none' });
+// Gives the newest version number, and starts getting it when it is not this one.
+async function lookForUpdate() {
+  lastLook = Date.now();
+  const r = await fetch('version.json?t=' + lastLook, { cache: 'no-store' }); if (!r.ok) throw new Error('No answer');
+  const v = String((await r.json()).v || ''); if (v && v !== window.TC_VERSION) await swAt(v);
+  return v;
+}
+if (canUpdate) {
+  const sw = navigator.serviceWorker, had = !!sw.controller, look = () => { if (navigator.onLine !== false) lookForUpdate().catch(() => { }); };
+  swAt(window.TC_VERSION).catch(() => { }).then(look);
+  sw.addEventListener('controllerchange', async () => {
+    if (!had) return;
+    try { if ((await (await fetch('config.js')).text()).includes(`'${window.TC_VERSION}'`)) return; } catch (e) { }
+    fresh = true; useFresh();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') look(); });
+  setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - lastLook > 240000) look(); }, 30000);
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
 })();
